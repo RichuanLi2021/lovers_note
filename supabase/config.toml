@@ -1,0 +1,40 @@
+# Supabase CLI project config. `supabase init` can regenerate the full file;
+# this minimal version is enough for `supabase link` + `supabase db push`.
+project_id = "lovers-note"
+
+# Vector buckets default to enabled in the CLI but are a paid-tier feature;
+# keep matching the remote (disabled) so `supabase config push` succeeds.
+[storage.vector]
+enabled = false
+
+# Guest mode: anonymous sessions that can later link an email/phone in Me.
+[auth]
+enable_anonymous_sign_ins = true
+
+[auth.email]
+enable_signup = true
+# Dev convenience: sign-ups get a session immediately, no confirmation email.
+# Re-enable (with custom SMTP set up) before launch.
+enable_confirmations = false
+
+# In-app code flows (no deep links): these templates carry the 6-digit token.
+# NOTE: template overrides need a custom SMTP provider (free tier restriction).
+# Connect one (e.g. Resend, free tier) in Dashboard → Settings → Auth → SMTP,
+# then uncomment and `supabase config push`.
+# [auth.email.template.recovery]
+# subject = "Reset your Lovers Note password"
+# content_path = "./supabase/templates/recovery.html"
+#
+# [auth.email.template.email_change]
+# subject = "Confirm your new email"
+# content_path = "./supabase/templates/email_change.html"
+
+# Phone sign-in with SMS verification codes. Until a real SMS provider
+# (e.g. Twilio) is connected, the test number below works with code 123456.
+[auth.sms]
+enable_signup = true
+enable_confirmations = true
+
+[auth.sms.test_otp]
+14155550123 = "123456"
+14155550124 = "123456"

@@ -1,0 +1,17 @@
+node_modules/
+.expo/
+dist/
+web-build/
+
+# Env — real keys never committed
+.env
+.env.*
+!.env.example
+
+# Supabase local dev
+supabase/.temp/
+supabase/.branches/
+
+# OS / editor
+.DS_Store
+*.pem
