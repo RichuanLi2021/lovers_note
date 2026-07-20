@@ -41,11 +41,20 @@
       ],
       "expo-font",
       "@react-native-community/datetimepicker",
-      "expo-web-browser"
+      "expo-web-browser",
+      "expo-image",
+      "expo-status-bar"
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "22a2fad2-d05f-4340-bab4-cf57af6495b1"
+      }
+    },
+    "owner": "nativeman"
   }
 }

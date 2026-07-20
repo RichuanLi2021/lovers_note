@@ -1,6 +1,14 @@
-import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import DraggableFlatList, {
   ScaleDecorator,
   type RenderItemParams,
@@ -54,11 +62,30 @@ export default function Places() {
   const { session } = useAuth();
   const couple = useCouple().data;
   const profile = useMyProfile();
+  const params = useLocalSearchParams<{ tab?: string }>();
   const [tab, setTab] = useState<PlaceStatus>('planned');
+
+  // Deep links like /places?tab=want_to_go (e.g. the partner card's Wish List).
+  useEffect(() => {
+    if (params.tab === 'planned' || params.tab === 'want_to_go' || params.tab === 'been_there') {
+      setTab(params.tab);
+    }
+  }, [params.tab]);
 
   const places = usePlaces(couple?.id);
   const reviews = useCoupleReviews(couple?.id);
   const reorder = useReorderPlaces(couple?.id);
+
+  const refresh = (
+    <RefreshControl
+      refreshing={places.isRefetching}
+      onRefresh={() => {
+        places.refetch();
+        reviews.refetch();
+      }}
+      tintColor={palette.cherry}
+    />
+  );
 
   const tint = cardColorValue(profile.data?.card_color);
 
@@ -73,26 +100,39 @@ export default function Places() {
   };
 
   // Agenda logic: nearest date first, undated plans last (by manual rank).
+  // Only confirmed plans live here — proposals stay in "Want to go".
   const planned = useMemo(
     () => [...(places.data?.filter((e) => e.status === 'planned') ?? [])].sort(byDate),
     [places.data]
   );
 
-  // Proposals awaiting a confirmation — yours to confirm come first.
-  const pending = useMemo(() => {
-    const entries = places.data?.filter((e) => e.status === 'pending') ?? [];
-    return [...entries].sort((a, b) => {
-      const aMine = a.proposed_by === session?.user.id ? 1 : 0;
-      const bMine = b.proposed_by === session?.user.id ? 1 : 0;
-      if (aMine !== bMine) return aMine - bMine;
-      return byDate(a, b);
-    });
-  }, [places.data, session?.user.id]);
-
+  // "Want to go" holds wishes and not-yet-confirmed proposals; "Been there"
+  // is anywhere you've actually visited, whatever its current plan status.
   const rankList = useMemo(
-    () => places.data?.filter((e) => e.status === tab) ?? [],
+    () =>
+      places.data?.filter((e) =>
+        tab === 'want_to_go'
+          ? e.status === 'want_to_go' || e.status === 'pending'
+          : e.visit_count > 0 || e.status === 'been_there'
+      ) ?? [],
     [places.data, tab]
   );
+
+  const beenCount = useMemo(
+    () => places.data?.filter((e) => e.visit_count > 0).length ?? 0,
+    [places.data]
+  );
+
+  const partnerName =
+    couple?.couple_members.find((m) => m.user_id !== session?.user.id)?.users.display_name ??
+    'them';
+
+  const pendingLabel = (entry: CouplePlace) =>
+    entry.status === 'pending'
+      ? entry.proposed_by === session?.user.id
+        ? `Proposed · waiting for ${partnerName}`
+        : 'Proposed · tap to confirm'
+      : undefined;
 
   if (!couple) {
     return (
@@ -114,6 +154,7 @@ export default function Places() {
           entry={item}
           tint={tint}
           myStars={myStarsFor(item.places.id)}
+          statusOverride={pendingLabel(item)}
           onPress={() => openDetail(item)}
           onGripLongPress={drag}
           dragging={isActive}
@@ -125,6 +166,12 @@ export default function Places() {
   const header = (
     <View style={styles.header}>
       <Title>Places</Title>
+      {tab === 'been_there' && (
+        <Text style={styles.beenSummary}>
+          We've been to <Text style={styles.beenSummaryStrong}>{beenCount}</Text>{' '}
+          {beenCount === 1 ? 'place' : 'different places'} 📍
+        </Text>
+      )}
       <View style={styles.seg}>
         {TABS.map(({ key, label }) => (
           <Pressable key={key} onPress={() => setTab(key)} hitSlop={6}>
@@ -141,11 +188,13 @@ export default function Places() {
       {tab === 'planned' ? (
         <ScrollView
           contentContainerStyle={styles.listContent}
+          refreshControl={refresh}
           keyboardShouldPersistTaps="handled">
           {header}
-          {planned.length === 0 && pending.length === 0 && (
+          {planned.length === 0 && (
             <Text style={styles.empty}>
-              Nothing planned yet — pick something from "Want to go" and propose a date 📅
+              Nothing confirmed yet — propose a date from "Want to go", and it lands here once
+              {' '}your person confirms 📅
             </Text>
           )}
           {planned.map((entry, index) => {
@@ -167,30 +216,6 @@ export default function Places() {
               </View>
             );
           })}
-          {pending.map((entry) => {
-            const waitingOnMe = entry.proposed_by !== session?.user.id;
-            const partner = couple.couple_members.find(
-              (m) => m.user_id !== session?.user.id
-            )?.users;
-            const when = entry.planned_for ? weekdayDate(entry.planned_for) : 'DATE TBD';
-            const label = waitingOnMe
-              ? `Confirm · ${when}`
-              : `Waiting for ${partner?.display_name ?? 'them'} · ${when}`;
-            return (
-              <View key={entry.id} style={styles.plannedGroup}>
-                <SectionLabel color={waitingOnMe ? palette.cherry : undefined}>
-                  {label}
-                </SectionLabel>
-                <PhotoCard
-                  entry={entry}
-                  tint={tint}
-                  height={100}
-                  onPress={() => openDetail(entry)}
-                />
-              </View>
-            );
-          })}
-          <AddPlaceRow coupleId={couple.id} />
         </ScrollView>
       ) : (
         <DraggableFlatList
@@ -198,6 +223,7 @@ export default function Places() {
           keyExtractor={(item) => item.id}
           renderItem={renderDraggable}
           onDragEnd={({ data }) => reorder.mutate(data.map((d) => d.id))}
+          refreshControl={refresh}
           ListHeaderComponent={header}
           ListEmptyComponent={
             <Text style={styles.empty}>
@@ -255,6 +281,15 @@ const styles = StyleSheet.create({
   },
   header: {
     gap: 2,
+  },
+  beenSummary: {
+    fontSize: 13.5,
+    color: palette.muted,
+    marginTop: 2,
+  },
+  beenSummaryStrong: {
+    fontWeight: '700',
+    color: palette.ink,
   },
   seg: {
     flexDirection: 'row',

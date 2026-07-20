@@ -11,6 +11,8 @@ type PhotoCardProps = {
   tint: string;
   height?: number;
   myStars?: number;
+  /** Replaces the default status text (e.g. "Proposed · waiting for Lily"). */
+  statusOverride?: string;
   onPress?: () => void;
   /** Long-press hook for drag-to-reorder; also shows the ≡ grip. */
   onGripLongPress?: () => void;
@@ -26,6 +28,7 @@ export function PhotoCard({
   tint,
   height = 108,
   myStars,
+  statusOverride,
   onPress,
   onGripLongPress,
   dragging,
@@ -34,7 +37,9 @@ export function PhotoCard({
   const inkColor = hasPhoto ? '#FFFFFF' : palette.ink;
   const softColor = hasPhoto ? 'rgba(255,255,255,0.85)' : palette.muted;
 
-  const meta = [entry.places.category, statusText(entry, myStars)].filter(Boolean).join(' · ');
+  const meta = [entry.places.category, statusOverride ?? statusText(entry, myStars)]
+    .filter(Boolean)
+    .join(' · ');
 
   const body = (
     <>
@@ -97,11 +102,9 @@ export function PhotoCard({
 }
 
 function statusText(entry: CouplePlace, myStars?: number): string {
-  if (entry.status === 'pending') return 'Pending';
-  if (entry.status === 'been_there') {
-    return myStars ? '' : 'To be rated';
-  }
-  return 'To be rated';
+  if (entry.status === 'pending') return 'Proposed';
+  if (entry.visit_count > 0) return myStars ? '' : 'To be rated';
+  return 'New! To explore';
 }
 
 const styles = StyleSheet.create({

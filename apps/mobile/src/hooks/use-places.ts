@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase';
 import type { CouplePlace, PlaceNote, PlaceStatus, Review } from '@/lib/types';
 
 const COUPLE_PLACE_SELECT =
-  'id, status, private_note, visited_at, planned_for, address, proposed_by, position, photo_path, created_at, ' +
+  'id, status, private_note, visited_at, visit_count, planned_for, address, proposed_by, position, photo_path, created_at, ' +
   'places(id, name, category, is_custom)';
 
 export function usePlaces(coupleId: string | undefined) {
@@ -104,6 +104,8 @@ export function useProposePlan(coupleId: string | undefined) {
       address: string | null;
     }) => {
       if (!session) throw new Error('not signed in');
+      // Visit history (visit_count / visited_at) is untouched: proposing a
+      // revisit must not erase where you've already been.
       const { error } = await supabase
         .from('couple_places')
         .update({
@@ -111,9 +113,40 @@ export function useProposePlan(coupleId: string | undefined) {
           planned_for: input.date,
           address: input.address,
           proposed_by: session.user.id,
-          visited_at: null,
         })
         .eq('id', input.couplePlaceId);
+      if (error) throw error;
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['places', coupleId] }),
+  });
+}
+
+/**
+ * Record a visit ("Been here? Yes"): bumps the count and the last-visit date.
+ * An open proposal or confirmed plan keeps its status — you can revisit a
+ * place without cancelling anything. A completed confirmed plan (visited on or
+ * after its date) is closed out; a wish simply becomes "been there".
+ */
+export function useRecordVisit(coupleId: string | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (entry: CouplePlace) => {
+      const today = new Date();
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const iso = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+
+      const completesPlan =
+        entry.status === 'planned' && (!entry.planned_for || entry.planned_for <= iso);
+      const patch: Record<string, unknown> = {
+        visit_count: entry.visit_count + 1,
+        visited_at: iso,
+      };
+      if (entry.status === 'want_to_go' || completesPlan) {
+        patch.status = 'been_there';
+        patch.planned_for = null;
+        patch.proposed_by = null;
+      }
+      const { error } = await supabase.from('couple_places').update(patch).eq('id', entry.id);
       if (error) throw error;
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['places', coupleId] }),

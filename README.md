@@ -122,3 +122,6 @@ TestFlight / internal testing, use `--profile preview` instead.
 - Privacy nutrition labels: account info (email, name), user content (photos,
   notes), no tracking.
 - App icon + splash: replace the Expo defaults in `apps/mobile/assets/`.
+### test accounts
+email: dev-tester1@example.com
+password: 123456qwe..

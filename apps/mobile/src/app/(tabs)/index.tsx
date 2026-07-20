@@ -6,6 +6,7 @@ import { ImageBackground, Platform, Pressable, StyleSheet, Text, TextInput, View
 import { Avatar } from '@/components/avatar';
 import { PhotoIcon } from '@/components/icons';
 import { PairPrompt } from '@/components/pair-prompt';
+import { PartnerCard } from '@/components/partner-card';
 import { Button, Screen, SectionLabel } from '@/components/ui';
 import { palette, serif } from '@/constants/palette';
 import { useCouple, useMilestones, useSetAnniversary, useSetZoneBackground } from '@/hooks/use-couple';
@@ -70,6 +71,7 @@ function PairedZone({ couple, userId }: { couple: Couple; userId: string }) {
   const [showAnnivCalendar, setShowAnnivCalendar] = useState(false);
   const [annivDraft, setAnnivDraft] = useState<Date | null>(null);
   const [statusInput, setStatusInput] = useState('');
+  const [showPartnerCard, setShowPartnerCard] = useState(false);
 
   const meMember = couple.couple_members.find((m) => m.user_id === userId);
   const partnerMember = couple.couple_members.find((m) => m.user_id !== userId);
@@ -98,7 +100,8 @@ function PairedZone({ couple, userId }: { couple: Couple; userId: string }) {
   const partnerStatus = statuses.data?.find((s) => s.author_id !== userId);
   const myStatus = statuses.data?.find((s) => s.author_id === userId);
 
-  const beenCount = places.data?.filter((e) => e.status === 'been_there').length ?? 0;
+  const wishCount =
+    places.data?.filter((e) => e.status === 'want_to_go' || e.status === 'pending').length ?? 0;
   const birthdayDays = partner?.birthday ? daysToBirthday(partner.birthday) : null;
 
   const onAnnivChange = (event: DateTimePickerEvent, date?: Date) => {
@@ -130,9 +133,12 @@ function PairedZone({ couple, userId }: { couple: Couple; userId: string }) {
 
       <View style={styles.avatarRow}>
         <Avatar url={me?.avatar_url} name={me?.display_name} size={44} />
-        <View style={styles.avatarOverlap}>
+        <Pressable
+          onPress={() => setShowPartnerCard(true)}
+          style={styles.avatarOverlap}
+          accessibilityLabel={`About ${partnerName}`}>
           <Avatar url={partner?.avatar_url} name={partner?.display_name} size={44} />
-        </View>
+        </Pressable>
       </View>
 
       <Text style={styles.names}>
@@ -243,7 +249,6 @@ function PairedZone({ couple, userId }: { couple: Couple; userId: string }) {
       </View>
 
       <View style={styles.block}>
-        <SectionLabel>Us, so far</SectionLabel>
         <View style={styles.summaryRow}>
           <Text style={styles.summaryIcon}>🎂</Text>
           <Text style={styles.summaryText}>
@@ -254,13 +259,6 @@ function PairedZone({ couple, userId }: { couple: Couple; userId: string }) {
                 : `${birthdayDays} days to ${partnerName}'s birthday`}
           </Text>
         </View>
-        <Pressable style={styles.summaryRow} onPress={() => router.push('/places')}>
-          <Text style={styles.summaryIcon}>📍</Text>
-          <Text style={styles.summaryText}>
-            We've been to <Text style={styles.summaryStrong}>{beenCount}</Text>{' '}
-            {beenCount === 1 ? 'place' : 'different places'} ›
-          </Text>
-        </Pressable>
         {partnerMember && (
           <Pressable
             style={styles.summaryRow}
@@ -293,6 +291,15 @@ function PairedZone({ couple, userId }: { couple: Couple; userId: string }) {
             <View style={[styles.meterFill, { width: `${Math.round(milestoneProgress * 100)}%` }]} />
           </View>
         </View>
+      )}
+
+      {partner && (
+        <PartnerCard
+          partner={partner}
+          wishCount={wishCount}
+          visible={showPartnerCard}
+          onClose={() => setShowPartnerCard(false)}
+        />
       )}
 
       {!!milestones.data?.length && (

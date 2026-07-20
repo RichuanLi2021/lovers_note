@@ -73,7 +73,9 @@ export type CouplePlace = {
   id: string;
   status: PlaceStatus;
   private_note: string | null;
+  /** Last visit date; visits are independent of the plan status. */
   visited_at: string | null;
+  visit_count: number;
   planned_for: string | null;
   address: string | null;
   proposed_by: string | null;

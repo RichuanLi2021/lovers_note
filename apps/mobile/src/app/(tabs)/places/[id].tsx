@@ -25,8 +25,8 @@ import {
   usePlaceNotes,
   useProposePlan,
   useRatePlace,
+  useRecordVisit,
   useSetPlacePhoto,
-  useSetPlaceStatus,
   useUpdatePlanDetails,
 } from '@/hooks/use-places';
 import { useMyProfile } from '@/hooks/use-profile';
@@ -63,7 +63,7 @@ export default function PlaceDetail() {
 
   const reviews = useCoupleReviews(couple?.id);
   const ratePlace = useRatePlace(couple?.id);
-  const setStatus = useSetPlaceStatus(couple?.id);
+  const recordVisit = useRecordVisit(couple?.id);
   const proposePlan = useProposePlan(couple?.id);
   const confirmPlan = useConfirmPlan(couple?.id);
   const updateDetails = useUpdatePlanDetails(couple?.id);
@@ -72,14 +72,12 @@ export default function PlaceDetail() {
   const addNote = useAddPlaceNote(couple?.id, entry?.places.id);
 
   const [noteInput, setNoteInput] = useState('');
-  const [proposing, setProposing] = useState(false);
   const [showCalendar, setShowCalendar] = useState(false);
   const [draftDate, setDraftDate] = useState<Date | null>(null);
   const [addressInput, setAddressInput] = useState('');
 
   // Re-seed the editor whenever we land on a different place.
   useEffect(() => {
-    setProposing(false);
     setShowCalendar(false);
     setDraftDate(entry?.planned_for ? parseLocalDate(entry.planned_for) : null);
     setAddressInput(entry?.address ?? '');
@@ -112,13 +110,14 @@ export default function PlaceDetail() {
   const tint = cardColorValue(profile.data?.card_color);
   const isPlanLike = entry.status === 'pending' || entry.status === 'planned';
   const waitingOnMe = entry.status === 'pending' && entry.proposed_by !== session.user.id;
-  const planEditorOpen = proposing || isPlanLike;
+  const canPropose = entry.status === 'want_to_go' || entry.status === 'been_there';
+  const visited = entry.visit_count > 0;
   const displayedDate =
     draftDate ?? (entry.planned_for ? parseLocalDate(entry.planned_for) : null);
 
   const statusLabel =
     entry.status === 'pending'
-      ? 'Pending'
+      ? 'Proposed'
       : entry.status === 'planned'
         ? 'Planned'
         : entry.status === 'been_there'
@@ -129,8 +128,13 @@ export default function PlaceDetail() {
     entry.places.category,
     statusLabel,
     isPlanLike && entry.planned_for ? entry.planned_for : null,
-    entry.status === 'been_there' && entry.visited_at ? entry.visited_at : null,
   ].filter(Boolean);
+
+  const visitDate = entry.visited_at
+    ? parseLocalDate(entry.visited_at)
+        .toLocaleDateString('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' })
+        .replaceAll('-', '/')
+    : null;
 
   const onCalendarChange = (event: DateTimePickerEvent, date?: Date) => {
     if (Platform.OS === 'android') setShowCalendar(false);
@@ -151,23 +155,11 @@ export default function PlaceDetail() {
   };
 
   const propose = () => {
-    proposePlan.mutate(
-      {
-        couplePlaceId: entry.id,
-        date: displayedDate ? toISODate(displayedDate) : null,
-        address: addressInput.trim() || null,
-      },
-      { onSuccess: () => setProposing(false) }
-    );
-  };
-
-  const onChipPress = (target: 'want_to_go' | 'plan' | 'been_there') => {
-    if (target === 'plan') {
-      if (!isPlanLike) setProposing(true);
-      return;
-    }
-    setProposing(false);
-    setStatus.mutate({ couplePlaceId: entry.id, status: target });
+    proposePlan.mutate({
+      couplePlaceId: entry.id,
+      date: displayedDate ? toISODate(displayedDate) : null,
+      address: addressInput.trim() || null,
+    });
   };
 
   return (
@@ -194,36 +186,35 @@ export default function PlaceDetail() {
         </Pressable>
       )}
 
-      <View style={styles.statusRow}>
-        <StatusChip
-          label="Want to go"
-          active={entry.status === 'want_to_go' && !proposing}
-          onPress={() => onChipPress('want_to_go')}
-        />
-        <StatusChip
-          label={entry.status === 'pending' ? 'Pending' : 'Planned'}
-          active={planEditorOpen}
-          blue
-          onPress={() => onChipPress('plan')}
-        />
-        <StatusChip
-          label="Been there"
-          active={entry.status === 'been_there' && !proposing}
-          onPress={() => onChipPress('been_there')}
-        />
+      {/* Visit history — the fact of having been here, independent of plans. */}
+      <View style={[styles.visitLine, visited ? styles.visitLineBeen : styles.visitLineNew]}>
+        <Text style={styles.visitIcon}>{visited ? '📍' : '✨'}</Text>
+        <Text style={styles.visitText}>
+          {visited
+            ? `Have visited ${entry.visit_count} ${entry.visit_count === 1 ? 'time' : 'times'}` +
+              `${visitDate ? ` · last on ${visitDate}` : ''} with ${partnerName}`
+            : `New! To explore — a first for you & ${partnerName}`}
+        </Text>
       </View>
 
-      {planEditorOpen && (
-        <View style={styles.planBlock}>
-          {entry.status === 'pending' && (
-            <Text style={styles.pendingBanner}>
-              {waitingOnMe
-                ? `${partnerName} proposed this date — review the details, adjust anything, then confirm.`
-                : `Waiting for ${partnerName} to confirm. You can still adjust the details.`}
-            </Text>
-          )}
+      <View style={styles.planBlock}>
+        {canPropose && (
+          <SectionLabel color={palette.blue}>
+            {visited ? `Plan a revisit · propose it to ${partnerName}` : `Plan a date · propose it to ${partnerName}`}
+          </SectionLabel>
+        )}
+        {entry.status === 'planned' && (
+          <SectionLabel color={palette.blue}>Your confirmed plan</SectionLabel>
+        )}
+        {entry.status === 'pending' && (
+          <Text style={styles.pendingBanner}>
+            {waitingOnMe
+              ? `${partnerName} proposed this date — review the details, adjust anything, then confirm.`
+              : `Proposed — waiting for ${partnerName} to confirm. You can still adjust the details.`}
+          </Text>
+        )}
 
-          <SectionLabel color={palette.blue}>Date</SectionLabel>
+        <SectionLabel color={palette.blue}>Date</SectionLabel>
           <Pressable onPress={() => setShowCalendar((v) => !v)} style={styles.planRow}>
             <Text style={[styles.planRowValue, !displayedDate && styles.planRowPlaceholder]}>
               {displayedDate ? prettyDate(displayedDate) : 'Pick a date'}
@@ -251,30 +242,43 @@ export default function PlaceDetail() {
             autoCorrect={false}
           />
 
-          {proposing && (
-            <View style={styles.planActions}>
-              <Button
-                title="Propose"
-                variant="blue"
-                onPress={propose}
-                loading={proposePlan.isPending}
-              />
-              <Button title="Cancel" variant="text" onPress={() => setProposing(false)} />
-            </View>
-          )}
-          {waitingOnMe && (
+        {canPropose && (
+          <View style={styles.planActions}>
             <Button
-              title="Confirm plan"
+              title="Propose"
               variant="blue"
-              onPress={() => confirmPlan.mutate(entry.id)}
-              loading={confirmPlan.isPending}
+              onPress={propose}
+              loading={proposePlan.isPending}
             />
-          )}
-        </View>
-      )}
+          </View>
+        )}
+        {waitingOnMe && (
+          <Button
+            title="Confirm plan"
+            variant="blue"
+            onPress={() => confirmPlan.mutate(entry.id)}
+            loading={confirmPlan.isPending}
+          />
+        )}
+      </View>
 
       <View style={styles.block}>
-        {entry.status === 'been_there' ? (
+        <View style={styles.beenHereRow}>
+          <Text style={styles.beenHereQuestion}>
+            {visited ? 'Been here again?' : 'Been here?'}
+          </Text>
+          <Pressable
+            onPress={() => recordVisit.mutate(entry)}
+            disabled={recordVisit.isPending}
+            style={styles.beenHereYes}
+            hitSlop={6}>
+            <Text style={styles.beenHereYesLabel}>
+              {recordVisit.isPending ? '…' : 'Yes, we did 🎉'}
+            </Text>
+          </Pressable>
+        </View>
+
+        {visited ? (
           <View style={styles.heartsRow}>
             <View style={styles.hearts}>
               {[1, 2, 3, 4, 5].map((n) => (
@@ -354,35 +358,6 @@ export default function PlaceDetail() {
   );
 }
 
-function StatusChip({
-  label,
-  active,
-  blue,
-  onPress,
-}: {
-  label: string;
-  active: boolean;
-  blue?: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      style={[
-        styles.statusChip,
-        active && (blue ? styles.statusChipOnBlue : styles.statusChipOn),
-      ]}>
-      <Text
-        style={[
-          styles.statusChipLabel,
-          active && (blue ? styles.statusChipLabelOnBlue : styles.statusChipLabelOn),
-        ]}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   root: {
     flex: 1,
@@ -424,37 +399,50 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: palette.cherry,
   },
-  statusRow: {
+  visitLine: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     marginTop: 14,
   },
-  statusChip: {
+  visitLineBeen: {
+    backgroundColor: palette.blush,
+  },
+  visitLineNew: {
+    backgroundColor: palette.bluefill,
+  },
+  visitIcon: {
+    fontSize: 14,
+  },
+  visitText: {
+    flex: 1,
+    fontSize: 13.5,
+    color: palette.ink,
+    lineHeight: 18,
+  },
+  beenHereRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  beenHereQuestion: {
+    fontSize: 14.5,
+    fontWeight: '600',
+    color: palette.ink,
+  },
+  beenHereYes: {
     borderRadius: 999,
+    backgroundColor: palette.blush,
     paddingHorizontal: 13,
     paddingVertical: 7,
-    backgroundColor: palette.bg,
-    borderWidth: 1,
-    borderColor: palette.line,
   },
-  statusChipOn: {
-    backgroundColor: palette.blush,
-    borderColor: palette.blush,
-  },
-  statusChipOnBlue: {
-    backgroundColor: palette.bluefill,
-    borderColor: palette.bluefill,
-  },
-  statusChipLabel: {
+  beenHereYesLabel: {
     fontSize: 12.5,
     fontWeight: '600',
-    color: palette.muted,
-  },
-  statusChipLabelOn: {
     color: palette.cherry,
-  },
-  statusChipLabelOnBlue: {
-    color: palette.blue,
   },
   planBlock: {
     marginTop: 14,
