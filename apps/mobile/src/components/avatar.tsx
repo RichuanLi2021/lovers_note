@@ -1,6 +1,7 @@
 import { Image, StyleSheet, Text, View } from 'react-native';
 
-import { palette, serif } from '@/constants/palette';
+import { type Palette, serif } from '@/constants/palette';
+import { useThemedStyles } from '@/lib/theme';
 
 /** Profile photo circle with an initial-letter fallback. */
 export function Avatar({
@@ -12,6 +13,7 @@ export function Avatar({
   name: string | null | undefined;
   size?: number;
 }) {
+  const styles = useThemedStyles(createStyles);
   const radius = size / 2;
   if (url) {
     return <Image source={{ uri: url }} style={{ width: size, height: size, borderRadius: radius }} />;
@@ -25,7 +27,7 @@ export function Avatar({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: Palette) => StyleSheet.create({
   fallback: {
     backgroundColor: palette.blush,
     alignItems: 'center',

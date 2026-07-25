@@ -4,14 +4,17 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AppleLogo, GoogleLogo, MailIcon } from '@/components/icons';
 import { Button, ErrorText, Field, Screen, Subtitle, Title } from '@/components/ui';
-import { palette } from '@/constants/palette';
+import { type Palette } from '@/constants/palette';
 import { signInAsGuest, signInWithApple, signInWithGoogle } from '@/lib/oauth';
+import { useTheme, useThemedStyles } from '@/lib/theme';
 
 /**
  * Sign-in hub, phone-first (Uber pattern): one number field up top, then the
  * other ways in as round brand-icon buttons — Apple, Google, email — and guest.
  */
 export default function AuthHub() {
+  const { palette } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [phone, setPhone] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -94,7 +97,7 @@ export default function AuthHub() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: Palette) => StyleSheet.create({
   phoneBlock: {
     gap: 10,
     marginTop: 10,

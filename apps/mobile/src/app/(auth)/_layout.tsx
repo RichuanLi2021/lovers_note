@@ -1,8 +1,9 @@
 import { Stack } from 'expo-router';
 
-import { palette } from '@/constants/palette';
+import { useTheme } from '@/lib/theme';
 
 export default function AuthLayout() {
+  const { palette } = useTheme();
   return (
     <Stack
       screenOptions={{

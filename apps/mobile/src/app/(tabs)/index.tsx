@@ -1,19 +1,44 @@
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
+import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { ImageBackground, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import {
+  Alert,
+  Image,
+  ImageBackground,
+  Platform,
+  Pressable,
+  Share,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 
 import { Avatar } from '@/components/avatar';
 import { PhotoIcon } from '@/components/icons';
 import { PairPrompt } from '@/components/pair-prompt';
 import { PartnerCard } from '@/components/partner-card';
+import { Celebration } from '@/components/celebration';
 import { Button, Screen, SectionLabel } from '@/components/ui';
-import { palette, serif } from '@/constants/palette';
-import { useCouple, useMilestones, useSetAnniversary, useSetZoneBackground } from '@/hooks/use-couple';
+import { serif, type Palette } from '@/constants/palette';
+import {
+  useCouple,
+  useCreateInvite,
+  useMarkMilestoneSeen,
+  useMilestones,
+  useOpenInvite,
+  useSetAnniversary,
+  useSetZoneBackground,
+} from '@/hooks/use-couple';
+import { useAnswerDaily, useDailyState } from '@/hooks/use-daily';
+import { useMoments } from '@/hooks/use-moments';
 import { usePlaces } from '@/hooks/use-places';
 import { usePostStatus, useStatuses } from '@/hooks/use-status';
 import { useAuth } from '@/lib/auth';
-import type { Couple } from '@/lib/types';
+import { createTestPartnerAndClaim } from '@/lib/dev-partner';
+import { useTheme, useThemedStyles } from '@/lib/theme';
+import type { Couple, Profile } from '@/lib/types';
 
 const MILESTONE_DAYS = [100, 200, 365, 520, 730, 1000];
 
@@ -61,17 +86,40 @@ export default function Zone() {
 }
 
 function PairedZone({ couple, userId }: { couple: Couple; userId: string }) {
+  const { palette } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const milestones = useMilestones(couple.id);
+  const markSeen = useMarkMilestoneSeen(couple.id);
   const places = usePlaces(couple.id);
   const setAnniversary = useSetAnniversary();
   const setBackground = useSetZoneBackground(couple.id);
   const statuses = useStatuses(couple.id);
   const postStatus = usePostStatus(couple.id);
 
+  const daily = useDailyState(couple.id);
+  const answerDaily = useAnswerDaily(couple.id);
+  const moments = useMoments(couple.id);
+
   const [showAnnivCalendar, setShowAnnivCalendar] = useState(false);
   const [annivDraft, setAnnivDraft] = useState<Date | null>(null);
   const [statusInput, setStatusInput] = useState('');
+  const [dailyInput, setDailyInput] = useState('');
   const [showPartnerCard, setShowPartnerCard] = useState(false);
+
+  // "On this day" — moments from this calendar day in an earlier month/year.
+  const onThisDay = useMemo(() => {
+    const today = new Date();
+    return (moments.data ?? [])
+      .filter((m) => {
+        const d = new Date(m.created_at);
+        return (
+          d.getDate() === today.getDate() &&
+          d.getMonth() === today.getMonth() &&
+          today.getTime() - d.getTime() > 25 * 86_400_000
+        );
+      })
+      .slice(0, 3);
+  }, [moments.data]);
 
   const meMember = couple.couple_members.find((m) => m.user_id === userId);
   const partnerMember = couple.couple_members.find((m) => m.user_id !== userId);
@@ -79,6 +127,12 @@ function PairedZone({ couple, userId }: { couple: Couple; userId: string }) {
   const partner = partnerMember?.users;
   const partnerName = partner?.display_name ?? 'your person';
   const isLovers = couple.mode === 'lovers';
+
+  // Solo space: the couple exists from the moment an invite is created —
+  // seed it while you wait, everything is here when they join.
+  if (!partnerMember) {
+    return <SoloZone couple={couple} me={me} />;
+  }
 
   const dayCount = isLovers
     ? couple.anniversary
@@ -103,6 +157,9 @@ function PairedZone({ couple, userId }: { couple: Couple; userId: string }) {
   const wishCount =
     places.data?.filter((e) => e.status === 'want_to_go' || e.status === 'pending').length ?? 0;
   const birthdayDays = partner?.birthday ? daysToBirthday(partner.birthday) : null;
+
+  // Celebrate each milestone once per partner — evidence says silence wastes them.
+  const uncelebrated = milestones.data?.find((m) => !m.seen_by?.includes(userId));
 
   const onAnnivChange = (event: DateTimePickerEvent, date?: Date) => {
     if (Platform.OS === 'android') setShowAnnivCalendar(false);
@@ -215,6 +272,60 @@ function PairedZone({ couple, userId }: { couple: Couple; userId: string }) {
         hero
       )}
 
+      {daily.data && (
+        <View style={styles.block}>
+          <View style={styles.dailyHeader}>
+            <SectionLabel color={palette.pink}>Daily question</SectionLabel>
+            {daily.data.streak >= 2 && <Text style={styles.streak}>🔥 {daily.data.streak}</Text>}
+          </View>
+          <Text style={styles.dailyPrompt}>{daily.data.prompt}</Text>
+          {!daily.data.my_answer ? (
+            <>
+              {daily.data.partner_answered && (
+                <Text style={styles.dailyHint}>
+                  {partnerName} has answered — yours unlocks theirs 👀
+                </Text>
+              )}
+              <View style={styles.noteRow}>
+                <TextInput
+                  value={dailyInput}
+                  onChangeText={setDailyInput}
+                  placeholder="Your answer…"
+                  placeholderTextColor={palette.muted}
+                  style={styles.noteInput}
+                  multiline
+                  maxLength={400}
+                />
+                {dailyInput.trim().length > 0 && (
+                  <Text
+                    onPress={() =>
+                      answerDaily.mutate(dailyInput.trim(), {
+                        onSuccess: () => setDailyInput(''),
+                      })
+                    }
+                    style={styles.notePost}>
+                    {answerDaily.isPending ? '…' : 'Answer'}
+                  </Text>
+                )}
+              </View>
+            </>
+          ) : (
+            <>
+              <Text style={styles.noteLine}>
+                <Text style={styles.noteAuthor}>You</Text> — {daily.data.my_answer}
+              </Text>
+              {daily.data.partner_answer ? (
+                <Text style={styles.noteLine}>
+                  <Text style={styles.noteAuthor}>{partnerName}</Text> — {daily.data.partner_answer}
+                </Text>
+              ) : (
+                <Text style={styles.noteEmpty}>Waiting for {partnerName} to answer…</Text>
+              )}
+            </>
+          )}
+        </View>
+      )}
+
       <View style={styles.block}>
         <SectionLabel>While apart</SectionLabel>
         {partnerStatus ? (
@@ -281,6 +392,26 @@ function PairedZone({ couple, userId }: { couple: Couple; userId: string }) {
         )}
       </View>
 
+      {onThisDay.length > 0 && (
+        <View style={styles.block}>
+          <SectionLabel color={palette.pink}>On this day</SectionLabel>
+          <View style={styles.otdRow}>
+            {onThisDay.map((m) =>
+              m.url ? <Image key={m.id} source={{ uri: m.url }} style={styles.otdPhoto} /> : null
+            )}
+          </View>
+          <Text style={styles.otdCaption}>
+            {(() => {
+              const years =
+                new Date().getFullYear() - new Date(onThisDay[0].created_at).getFullYear();
+              return years >= 1
+                ? `${years} year${years > 1 ? 's' : ''} ago today 💞`
+                : 'A little while ago, today 💌';
+            })()}
+          </Text>
+        </View>
+      )}
+
       {dayCount !== null && nextMilestone && (
         <View style={styles.block}>
           <View style={styles.milestoneRow}>
@@ -302,6 +433,13 @@ function PairedZone({ couple, userId }: { couple: Couple; userId: string }) {
         />
       )}
 
+      <Celebration
+        visible={!!uncelebrated}
+        title={uncelebrated ? badgeLabel(uncelebrated.badge_key) : ''}
+        message={`Day ${dayCount ?? ''} of your story — here's to the next milestone.`}
+        onClose={() => uncelebrated && markSeen.mutate(uncelebrated)}
+      />
+
       {!!milestones.data?.length && (
         <View style={styles.block}>
           <SectionLabel>Milestones</SectionLabel>
@@ -322,7 +460,156 @@ function PairedZone({ couple, userId }: { couple: Couple; userId: string }) {
   );
 }
 
-const styles = StyleSheet.create({
+/** The inviter's home while the second seat is empty: code, share, and seeds. */
+function SoloZone({ couple, me }: { couple: Couple; me?: Profile }) {
+  const { palette } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  const queryClient = useQueryClient();
+  const invite = useOpenInvite(true);
+  const createInvite = useCreateInvite();
+  const [devBusy, setDevBusy] = useState(false);
+
+  const shareInvite = (code: string) => {
+    Share.share({
+      message:
+        `Join me on Lovers Note — a private space just for the two of us. ` +
+        `My invite code: ${code}`,
+    });
+  };
+
+  const simulatePartner = async (code: string) => {
+    setDevBusy(true);
+    try {
+      const creds = await createTestPartnerAndClaim(code);
+      await queryClient.invalidateQueries({ queryKey: ['couple'] });
+      Alert.alert('Test partner joined 🎉', `Sign in as them later:\n${creds.email}\n${creds.password}`);
+    } catch (e) {
+      Alert.alert('Dev pairing failed', e instanceof Error ? e.message : String(e));
+    } finally {
+      setDevBusy(false);
+    }
+  };
+
+  return (
+    <Screen>
+      <View style={styles.soloWrap}>
+        <Text style={styles.soloAmp}>&</Text>
+        <Avatar url={me?.avatar_url} name={me?.display_name} size={56} />
+        <Text style={styles.soloTitle}>Your space is ready</Text>
+        <Text style={styles.soloBody}>
+          Share your code with your person — everything you add while you wait will be here when
+          they join.
+        </Text>
+        {invite.data ? (
+          <>
+            <Text style={styles.soloCode}>{invite.data.code}</Text>
+            <View style={styles.soloActions}>
+              <Button title="Share code" onPress={() => shareInvite(invite.data!.code)} />
+              {__DEV__ && (
+                <Button
+                  title={devBusy ? 'Joining…' : 'Simulate partner joining (dev)'}
+                  variant="text"
+                  onPress={() => simulatePartner(invite.data!.code)}
+                  disabled={devBusy}
+                />
+              )}
+            </View>
+          </>
+        ) : (
+          <View style={styles.soloActions}>
+            <Button
+              title="Create a new code"
+              onPress={() => createInvite.mutate(couple.mode)}
+              loading={createInvite.isPending}
+            />
+          </View>
+        )}
+      </View>
+
+      <View style={styles.block}>
+        <SectionLabel>While you wait</SectionLabel>
+        <Text style={styles.summaryText}>📍  Add places you want to take them</Text>
+        <Text style={styles.summaryText}>✅  Start your shared to-do list</Text>
+        <Text style={styles.summaryText}>📷  Drop the first photo in Moments</Text>
+      </View>
+    </Screen>
+  );
+}
+
+const createStyles = (palette: Palette) => StyleSheet.create({
+  soloWrap: {
+    alignItems: 'center',
+    paddingTop: 26,
+    paddingBottom: 8,
+    gap: 8,
+  },
+  soloAmp: {
+    fontFamily: serif.italic,
+    fontSize: 72,
+    lineHeight: 78,
+    color: palette.cherry,
+  },
+  soloTitle: {
+    fontFamily: serif.medium,
+    fontSize: 26,
+    color: palette.ink,
+    marginTop: 4,
+  },
+  soloBody: {
+    fontSize: 13.5,
+    color: palette.muted,
+    textAlign: 'center',
+    lineHeight: 20,
+    maxWidth: 280,
+  },
+  soloCode: {
+    fontFamily: serif.medium,
+    fontSize: 36,
+    letterSpacing: 8,
+    color: palette.ink,
+    marginTop: 8,
+  },
+  soloActions: {
+    alignSelf: 'stretch',
+    gap: 8,
+    marginTop: 10,
+  },
+  dailyHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  streak: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: palette.ink,
+  },
+  dailyPrompt: {
+    fontFamily: serif.medium,
+    fontSize: 17,
+    color: palette.ink,
+    lineHeight: 24,
+  },
+  dailyHint: {
+    fontSize: 12.5,
+    color: palette.pink,
+    fontWeight: '600',
+  },
+  otdRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  otdPhoto: {
+    flex: 1,
+    maxWidth: '32.5%',
+    aspectRatio: 1,
+    borderRadius: 10,
+    backgroundColor: palette.line,
+  },
+  otdCaption: {
+    fontSize: 12.5,
+    color: palette.muted,
+  },
   heroBg: {
     borderRadius: 20,
     overflow: 'hidden',
@@ -337,7 +624,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(255,255,255,0.84)',
+    backgroundColor: palette.heroOverlay,
   },
   heroContent: {
     alignItems: 'center',

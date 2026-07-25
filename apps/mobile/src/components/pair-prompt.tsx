@@ -12,7 +12,8 @@ import {
 } from 'react-native';
 
 import { Button, ErrorText } from '@/components/ui';
-import { palette, serif } from '@/constants/palette';
+import { type Palette, serif } from '@/constants/palette';
+import { useTheme, useThemedStyles } from '@/lib/theme';
 import { useClaimInvite, useCouple, useCreateInvite } from '@/hooks/use-couple';
 import { createTestPartnerAndClaim } from '@/lib/dev-partner';
 import type { CoupleMode, Invite } from '@/lib/types';
@@ -27,6 +28,8 @@ const CLAIM_ERRORS: Record<string, string> = {
 
 /** The unpaired Zone, reduced to its essence: the ampersand, a code, one button. */
 export function PairPrompt() {
+  const { palette } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [mode, setMode] = useState<CoupleMode>('lovers');
   const [invite, setInvite] = useState<Invite | null>(null);
   const [code, setCode] = useState('');
@@ -164,6 +167,7 @@ function ModeOption({
   active: boolean;
   onPress: () => void;
 }) {
+  const styles = useThemedStyles(createStyles);
   return (
     <Pressable onPress={onPress} hitSlop={6} style={styles.modeOption}>
       <Text style={[styles.modeLabel, active && styles.modeLabelOn]}>{label}</Text>
@@ -172,7 +176,7 @@ function ModeOption({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: Palette) => StyleSheet.create({
   wrap: {
     alignItems: 'center',
     paddingTop: 46,

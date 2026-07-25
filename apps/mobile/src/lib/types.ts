@@ -9,6 +9,14 @@ export type Profile = {
   birthday?: string | null;
 };
 
+export type PlaceVisit = {
+  id: string;
+  couple_place_id: string;
+  visited_on: string;
+  recorded_by: string;
+  created_at: string;
+};
+
 export type PreferenceCategory =
   | 'likes'
   | 'dislikes'
@@ -58,6 +66,7 @@ export type Milestone = {
   id: string;
   badge_key: string;
   awarded_at: string;
+  seen_by: string[];
 };
 
 export type PlaceStatus = 'want_to_go' | 'pending' | 'planned' | 'been_there';
@@ -125,5 +134,13 @@ export type StatusMessage = {
   author_id: string;
   body: string;
   until: string | null;
+  created_at: string;
+};
+
+export type MomentReaction = {
+  id: string;
+  user_id: string;
+  target_id: string;
+  kind: string;
   created_at: string;
 };

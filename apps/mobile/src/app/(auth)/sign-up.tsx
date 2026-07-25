@@ -4,11 +4,13 @@ import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Avatar } from '@/components/avatar';
 import { Button, Card, ErrorText, Field, Screen, Subtitle, Title } from '@/components/ui';
-import { palette } from '@/constants/palette';
+import { type Palette } from '@/constants/palette';
 import { pickAvatar, uploadAvatarFromUri, type PickedImage } from '@/lib/avatar';
+import { useThemedStyles } from '@/lib/theme';
 import { supabase } from '@/lib/supabase';
 
 export default function SignUp() {
+  const styles = useThemedStyles(createStyles);
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -103,7 +105,7 @@ export default function SignUp() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: Palette) => StyleSheet.create({
   avatarPick: {
     alignItems: 'center',
     gap: 8,

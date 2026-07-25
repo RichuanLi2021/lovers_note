@@ -78,6 +78,36 @@ export function UserIcon({ size = 22, color, strokeWidth = 1.6 }: IconProps) {
   );
 }
 
+/** Bell — the swipe action that turns a place into a To-Do reminder. */
+export function BellIcon({ size = 20, color, strokeWidth = 1.7 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+/** Trash bin — the swipe action that deletes a place card. */
+export function TrashIcon({ size = 20, color, strokeWidth = 1.7 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M10 11v6M14 11v6"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
 /** Apple brand mark (filled), for the sign-in icon button. */
 export function AppleLogo({ size = 22, color }: { size?: number; color: ColorValue }) {
   return (

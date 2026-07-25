@@ -1,10 +1,12 @@
 import { StyleSheet, Text } from 'react-native';
 
 import { Card } from '@/components/ui';
-import { palette } from '@/constants/palette';
+import { type Palette } from '@/constants/palette';
+import { useThemedStyles } from '@/lib/theme';
 
 /** Shown on feature tabs while the user hasn't paired yet. */
 export function RequirePair({ feature }: { feature: string }) {
+  const styles = useThemedStyles(createStyles);
   return (
     <Card>
       <Text style={styles.icon}>🔒</Text>
@@ -17,7 +19,7 @@ export function RequirePair({ feature }: { feature: string }) {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: Palette) => StyleSheet.create({
   icon: {
     fontSize: 28,
     textAlign: 'center',

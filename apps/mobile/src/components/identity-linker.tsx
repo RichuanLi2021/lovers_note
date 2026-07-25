@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { palette } from '@/constants/palette';
+import { type Palette } from '@/constants/palette';
 import { supabase } from '@/lib/supabase';
+import { useTheme, useThemedStyles } from '@/lib/theme';
 
 type Kind = 'email' | 'phone';
 
@@ -11,6 +12,8 @@ type Kind = 'email' | 'phone';
  * Adding the missing one: enter it → receive a 6-digit code → verify.
  */
 export function IdentityRow({ kind, current }: { kind: Kind; current: string | null }) {
+  const { palette } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [step, setStep] = useState<'idle' | 'input' | 'code'>('idle');
   const [value, setValue] = useState('');
   const [code, setCode] = useState('');
@@ -118,7 +121,7 @@ export function IdentityRow({ kind, current }: { kind: Kind; current: string | n
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: Palette) => StyleSheet.create({
   wrap: {
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: palette.line,

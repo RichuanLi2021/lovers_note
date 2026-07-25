@@ -5,7 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/avatar';
 import { SectionLabel } from '@/components/ui';
-import { palette, serif } from '@/constants/palette';
+import { type Palette, serif } from '@/constants/palette';
+import { useTheme, useThemedStyles } from '@/lib/theme';
 import { useCouple } from '@/hooks/use-couple';
 import { PREF_CATEGORIES, useAddPreference, useDeletePreference, usePreferences } from '@/hooks/use-preferences';
 import { useAuth } from '@/lib/auth';
@@ -16,6 +17,8 @@ import type { PreferenceCategory } from '@/lib/types';
  * dishes, allergies, hobbies, idols, songs. Both partners read and write it.
  */
 export default function Preferences() {
+  const { palette } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const { about } = useLocalSearchParams<{ about: string }>();
   const insets = useSafeAreaInsets();
   const { session } = useAuth();
@@ -135,7 +138,7 @@ export default function Preferences() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: Palette) => StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: palette.bg,

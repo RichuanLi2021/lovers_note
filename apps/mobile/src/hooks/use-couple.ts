@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
+import { uriToArrayBuffer } from '@/lib/storage';
 import type { Couple, CoupleMode, Invite, Milestone } from '@/lib/types';
 
 const COUPLE_SELECT =
@@ -30,7 +31,7 @@ export function useCouple(options?: { poll?: boolean }) {
         const { data: signed } = await supabase.storage
           .from('moments')
           .createSignedUrl(couple.background_path, 3600);
-        couple.background_url = signed?.signedUrl ?? null;
+        couple.background_url = signed?.signedUrl || supabase.storage.from('moments').getPublicUrl(couple.background_path).data.publicUrl;
       }
       return couple;
     },
@@ -47,11 +48,12 @@ export function useSetZoneBackground(coupleId: string | undefined) {
       const picked = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         quality: 0.8,
+        base64: true,
       });
       if (picked.canceled) return 'cancelled';
       const asset = picked.assets[0];
 
-      const arrayBuffer = await fetch(asset.uri).then((r) => r.arrayBuffer());
+      const arrayBuffer = await uriToArrayBuffer(asset.uri, asset.base64);
       const ext = (asset.mimeType?.split('/')[1] ?? 'jpg').replace('jpeg', 'jpg');
       const path = `${coupleId}/zone-bg-${Date.now()}.${ext}`;
 
@@ -69,11 +71,34 @@ export function useSetZoneBackground(coupleId: string | undefined) {
 }
 
 export function useCreateInvite() {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (mode: CoupleMode): Promise<Invite> => {
       const { data, error } = await supabase.rpc('create_invite', { p_mode: mode });
       if (error) throw error;
       return data as Invite;
+    },
+    // Creating an invite now creates the solo space too.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['couple'] }),
+  });
+}
+
+/** The inviter's newest still-open invite (for the solo-space share block). */
+export function useOpenInvite(enabled: boolean) {
+  return useQuery({
+    queryKey: ['open-invite'],
+    enabled,
+    queryFn: async (): Promise<Invite | null> => {
+      const { data, error } = await supabase
+        .from('invites')
+        .select('id, code, proposed_mode, expires_at')
+        .is('claimed_by', null)
+        .gt('expires_at', new Date().toISOString())
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw error;
+      return data as Invite | null;
     },
   });
 }
@@ -108,11 +133,29 @@ export function useMilestones(coupleId: string | undefined) {
     queryFn: async (): Promise<Milestone[]> => {
       const { data, error } = await supabase
         .from('milestones')
-        .select('id, badge_key, awarded_at')
+        .select('id, badge_key, awarded_at, seen_by')
         .order('awarded_at', { ascending: false });
       if (error) throw error;
       return (data ?? []) as Milestone[];
     },
+  });
+}
+
+/** Record that the current user has celebrated a milestone. */
+export function useMarkMilestoneSeen(coupleId: string | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (milestone: Milestone) => {
+      const { session } = (await supabase.auth.getSession()).data;
+      const userId = session?.user.id;
+      if (!userId || milestone.seen_by.includes(userId)) return;
+      const { error } = await supabase
+        .from('milestones')
+        .update({ seen_by: [...milestone.seen_by, userId] })
+        .eq('id', milestone.id);
+      if (error) throw error;
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['milestones', coupleId] }),
   });
 }
 

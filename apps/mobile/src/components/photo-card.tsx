@@ -2,8 +2,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { ImageBackground, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { HeartIcon, NavArrowIcon } from '@/components/icons';
-import { palette } from '@/constants/palette';
+import type { Palette } from '@/constants/palette';
 import { openRoute } from '@/lib/maps';
+import { useTheme, useThemedStyles } from '@/lib/theme';
 import type { CouplePlace } from '@/lib/types';
 
 type PhotoCardProps = {
@@ -11,6 +12,8 @@ type PhotoCardProps = {
   tint: string;
   height?: number;
   myStars?: number;
+  /** Couple rating (0–5) shown as a heart row under the name (Visited tab). */
+  hearts?: number;
   /** Replaces the default status text (e.g. "Proposed · waiting for Lily"). */
   statusOverride?: string;
   onPress?: () => void;
@@ -28,11 +31,14 @@ export function PhotoCard({
   tint,
   height = 108,
   myStars,
+  hearts,
   statusOverride,
   onPress,
   onGripLongPress,
   dragging,
 }: PhotoCardProps) {
+  const { palette } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const hasPhoto = !!entry.photo_url;
   const inkColor = hasPhoto ? '#FFFFFF' : palette.ink;
   const softColor = hasPhoto ? 'rgba(255,255,255,0.85)' : palette.muted;
@@ -58,6 +64,19 @@ export function PhotoCard({
         <Text numberOfLines={1} style={[styles.name, { color: inkColor }]}>
           {entry.places.name}
         </Text>
+        {typeof hearts === 'number' && (
+          <View style={styles.heartsUnderName}>
+            {[1, 2, 3, 4, 5].map((n) => (
+              <HeartIcon
+                key={n}
+                size={13}
+                color={n <= hearts ? palette.pink : softColor}
+                filled={n <= hearts}
+                strokeWidth={1.4}
+              />
+            ))}
+          </View>
+        )}
         <View style={styles.metaRow}>
           <Text numberOfLines={1} style={[styles.meta, { color: softColor }]}>
             {meta}
@@ -107,7 +126,7 @@ function statusText(entry: CouplePlace, myStars?: number): string {
   return 'New! To explore';
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: Palette) => StyleSheet.create({
   card: {
     borderRadius: 18,
     overflow: 'hidden',
@@ -138,6 +157,12 @@ const styles = StyleSheet.create({
   hearts: {
     flexDirection: 'row',
     gap: 2,
+  },
+  heartsUnderName: {
+    flexDirection: 'row',
+    gap: 2.5,
+    marginTop: 1,
+    marginBottom: 1,
   },
   grip: {
     position: 'absolute',

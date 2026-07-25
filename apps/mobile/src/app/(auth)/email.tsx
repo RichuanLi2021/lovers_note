@@ -3,10 +3,12 @@ import { useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
 
 import { Button, Card, ErrorText, Field, Screen, Subtitle, Title } from '@/components/ui';
-import { palette } from '@/constants/palette';
+import { type Palette } from '@/constants/palette';
 import { supabase } from '@/lib/supabase';
+import { useThemedStyles } from '@/lib/theme';
 
 export default function EmailSignIn() {
+  const styles = useThemedStyles(createStyles);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -72,7 +74,7 @@ export default function EmailSignIn() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: Palette) => StyleSheet.create({
   forgot: {
     alignSelf: 'center',
     color: palette.muted,

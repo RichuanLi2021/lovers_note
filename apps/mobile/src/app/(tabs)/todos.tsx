@@ -3,12 +3,15 @@ import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-nativ
 
 import { RequirePair } from '@/components/require-pair';
 import { Screen, SectionLabel, Subtitle, Title } from '@/components/ui';
-import { palette } from '@/constants/palette';
+import { type Palette } from '@/constants/palette';
+import { useTheme, useThemedStyles } from '@/lib/theme';
 import { useCouple } from '@/hooks/use-couple';
 import { useAddTodo, useDeleteTodo, useTodos, useToggleTodo } from '@/hooks/use-todos';
 import type { Todo } from '@/lib/types';
 
 export default function Todos() {
+  const { palette } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const couple = useCouple().data;
   const [title, setTitle] = useState('');
 
@@ -100,6 +103,7 @@ function TodoRow({
   onToggle: () => void;
   onLongPress: () => void;
 }) {
+  const styles = useThemedStyles(createStyles);
   const done = !!todo.done_at;
   return (
     <Pressable onPress={onToggle} onLongPress={onLongPress} style={styles.todoRow}>
@@ -116,7 +120,7 @@ function TodoRow({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: Palette) => StyleSheet.create({
   list: {
     marginTop: 4,
   },

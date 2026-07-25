@@ -43,7 +43,8 @@
       "@react-native-community/datetimepicker",
       "expo-web-browser",
       "expo-image",
-      "expo-status-bar"
+      "expo-status-bar",
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true,
@@ -55,6 +56,12 @@
         "projectId": "22a2fad2-d05f-4340-bab4-cf57af6495b1"
       }
     },
-    "owner": "nativeman"
+    "owner": "nativeman",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/22a2fad2-d05f-4340-bab4-cf57af6495b1"
+    }
   }
 }

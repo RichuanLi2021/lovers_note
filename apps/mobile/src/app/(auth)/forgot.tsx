@@ -3,8 +3,9 @@ import { useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
 
 import { Button, Card, ErrorText, Field, Screen, Subtitle, Title } from '@/components/ui';
-import { palette } from '@/constants/palette';
+import { type Palette } from '@/constants/palette';
 import { supabase } from '@/lib/supabase';
+import { useThemedStyles } from '@/lib/theme';
 
 /**
  * Password reset, fully in-app: email → 6-digit code from the reset email →
@@ -12,6 +13,7 @@ import { supabase } from '@/lib/supabase';
  * see README → auth setup.)
  */
 export default function ForgotPassword() {
+  const styles = useThemedStyles(createStyles);
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -123,7 +125,7 @@ export default function ForgotPassword() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: Palette) => StyleSheet.create({
   resend: {
     alignSelf: 'center',
     color: palette.muted,

@@ -7,15 +7,16 @@ import {
   PhotoIcon,
   UserIcon,
 } from '@/components/icons';
-import { palette } from '@/constants/palette';
+import { useTheme } from '@/lib/theme';
 
 export default function TabsLayout() {
+  const { palette } = useTheme();
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: palette.cherry,
-        tabBarInactiveTintColor: '#B9B4BF',
+        tabBarInactiveTintColor: palette.tabInactive,
         tabBarLabelStyle: { fontSize: 10, fontWeight: '600' },
         tabBarStyle: {
           backgroundColor: palette.bg,

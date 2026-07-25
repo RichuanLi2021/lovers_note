@@ -1,26 +1,46 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { RequirePair } from '@/components/require-pair';
 import { Button, Screen, SectionLabel, Subtitle, Title } from '@/components/ui';
-import { palette } from '@/constants/palette';
+import { type Palette } from '@/constants/palette';
 import { useCouple } from '@/hooks/use-couple';
 import {
   useDeleteMoment,
+  useMomentReactions,
   useMoments,
+  useToggleMomentReaction,
   useUploadMoment,
   type MomentWithUrl,
 } from '@/hooks/use-moments';
 import { useAuth } from '@/lib/auth';
+import { useThemedStyles } from '@/lib/theme';
+import type { MomentReaction } from '@/lib/types';
 
 export default function Moments() {
+  const styles = useThemedStyles(createStyles);
   const { session } = useAuth();
   const couple = useCouple().data;
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const lastTapRef = useRef<{ [key: string]: number }>({});
 
   const moments = useMoments(couple?.id);
+  const reactions = useMomentReactions(couple?.id);
+  const toggleReaction = useToggleMomentReaction(couple?.id);
   const uploadMoment = useUploadMoment(couple?.id);
   const deleteMoment = useDeleteMoment(couple?.id);
+
+  const handleMomentPress = (momentId: string, hearts: MomentReaction[]) => {
+    // eslint-disable-next-line react-hooks/purity
+    const now = Date.now();
+    const last = lastTapRef.current[momentId] || 0;
+    if (now - last < 300) {
+      toggleReaction.mutate({ momentId, reactions: hearts });
+      lastTapRef.current[momentId] = 0;
+    } else {
+      lastTapRef.current[momentId] = now;
+    }
+  };
 
   const byMonth = useMemo(() => {
     const groups = new Map<string, MomentWithUrl[]>();
@@ -29,12 +49,15 @@ export default function Moments() {
         month: 'long',
         year: 'numeric',
       });
-      const bucket = groups.get(label) ?? [];
-      bucket.push(moment);
-      groups.set(label, bucket);
+      const list = groups.get(label) ?? [];
+      list.push(moment);
+      groups.set(label, list);
     }
-    return [...groups.entries()];
+    return Array.from(groups.entries());
   }, [moments.data]);
+
+  const reactionsFor = (momentId: string) =>
+    reactions.data?.filter((r) => r.target_id === momentId) ?? [];
 
   if (!couple) {
     return (
@@ -46,7 +69,7 @@ export default function Moments() {
     );
   }
 
-  const addPhoto = () => {
+  const handleAddPhoto = async () => {
     setUploadError(null);
     uploadMoment.mutate(undefined, {
       onError: (e) => setUploadError(e instanceof Error ? e.message : 'Upload failed.'),
@@ -71,7 +94,7 @@ export default function Moments() {
 
       <Button
         title={uploadMoment.isPending ? 'Uploading…' : '＋ Add a photo'}
-        onPress={addPhoto}
+        onPress={handleAddPhoto}
         variant="text"
         disabled={uploadMoment.isPending}
       />
@@ -85,30 +108,43 @@ export default function Moments() {
         <View key={month} style={styles.monthBlock}>
           <SectionLabel>{month}</SectionLabel>
           <View style={styles.grid}>
-            {items.map((moment) => (
-              <Pressable
-                key={moment.id}
-                onLongPress={() => confirmDelete(moment)}
-                style={styles.cell}>
-                {moment.url ? (
-                  <Image source={{ uri: moment.url }} style={styles.photo} />
-                ) : (
-                  <View style={[styles.photo, styles.photoMissing]} />
-                )}
-              </Pressable>
-            ))}
+            {items.map((moment) => {
+              const hearts = reactionsFor(moment.id);
+              const mine = hearts.some((r) => r.user_id === session?.user.id);
+              return (
+                <Pressable
+                  key={moment.id}
+                  onPress={() => handleMomentPress(moment.id, hearts)}
+                  onLongPress={() => confirmDelete(moment)}
+                  style={styles.cell}>
+                  {moment.url ? (
+                    <Image source={{ uri: moment.url }} style={styles.photo} />
+                  ) : (
+                    <View style={[styles.photo, styles.photoMissing]} />
+                  )}
+                  {hearts.length > 0 && (
+                    <View style={styles.heartBadge}>
+                      <Text style={styles.heartBadgeText}>
+                        {mine && hearts.length === 2 ? '❤️❤️' : '❤️'}
+                        {hearts.length === 2 && !mine ? '❤️' : ''}
+                      </Text>
+                    </View>
+                  )}
+                </Pressable>
+              );
+            })}
           </View>
         </View>
       ))}
 
       {(moments.data?.length ?? 0) > 0 && (
-        <Text style={styles.hint}>Long-press a photo you added to delete it.</Text>
+        <Text style={styles.hint}>Double-tap a photo to ❤️ it · long-press your own to delete.</Text>
       )}
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: Palette) => StyleSheet.create({
   monthBlock: {
     gap: 8,
     marginTop: 4,
@@ -130,6 +166,18 @@ const styles = StyleSheet.create({
   },
   photoMissing: {
     opacity: 0.5,
+  },
+  heartBadge: {
+    position: 'absolute',
+    right: 5,
+    bottom: 5,
+    backgroundColor: 'rgba(27,24,32,0.45)',
+    borderRadius: 999,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  heartBadgeText: {
+    fontSize: 10,
   },
   hint: {
     fontSize: 12,

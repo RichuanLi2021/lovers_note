@@ -23,11 +23,13 @@ export function useAddTodo(coupleId: string | undefined) {
   const { session } = useAuth();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (title: string) => {
+    mutationFn: async (input: string | { title: string; placeId?: string }) => {
       if (!coupleId || !session) throw new Error('not paired');
+      const { title, placeId } = typeof input === 'string' ? { title: input, placeId: undefined } : input;
       const { error } = await supabase.from('todos').insert({
         couple_id: coupleId,
         title,
+        place_id: placeId ?? null,
         created_by: session.user.id,
       });
       if (error) throw error;

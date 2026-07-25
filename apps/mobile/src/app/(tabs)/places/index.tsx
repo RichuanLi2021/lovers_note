@@ -1,12 +1,12 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import DraggableFlatList, {
@@ -17,18 +17,32 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PhotoCard } from '@/components/photo-card';
 import { RequirePair } from '@/components/require-pair';
+import { SwipeablePlaceCard } from '@/components/swipeable-place-card';
 import { Screen, SectionLabel, Subtitle, Title } from '@/components/ui';
-import { cardColorValue, palette } from '@/constants/palette';
+import { cardColorValue, serif, type Palette } from '@/constants/palette';
+import { useTheme, useThemedStyles } from '@/lib/theme';
 import { useCouple } from '@/hooks/use-couple';
-import { useAddPlace, useCoupleReviews, usePlaces, useReorderPlaces } from '@/hooks/use-places';
+import {
+  useCoupleReviews,
+  useDeletePlace,
+  usePlaces,
+  useReorderPlaces,
+  useSaveTopPlace,
+  useTopPlaces,
+} from '@/hooks/use-places';
+import { HeartIcon } from '@/components/icons';
+import { useAddTodo } from '@/hooks/use-todos';
 import { useMyProfile } from '@/hooks/use-profile';
 import { useAuth } from '@/lib/auth';
 import type { CouplePlace, PlaceStatus } from '@/lib/types';
 
-const TABS: { key: PlaceStatus; label: string }[] = [
+type PlacesTab = PlaceStatus | 'top';
+
+const TABS: { key: PlacesTab; label: string }[] = [
   { key: 'planned', label: 'Planned' },
   { key: 'want_to_go', label: 'Want to go' },
-  { key: 'been_there', label: 'Been there' },
+  { key: 'been_there', label: 'Visited' },
+  { key: 'top', label: 'Top ♥' },
 ];
 
 const DAY_MS = 86_400_000;
@@ -57,17 +71,20 @@ function weekdayDate(iso: string): string {
 }
 
 export default function Places() {
+  const { palette } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { session } = useAuth();
   const couple = useCouple().data;
   const profile = useMyProfile();
   const params = useLocalSearchParams<{ tab?: string }>();
-  const [tab, setTab] = useState<PlaceStatus>('planned');
+  const [tab, setTab] = useState<PlacesTab>('planned');
 
   // Deep links like /places?tab=want_to_go (e.g. the partner card's Wish List).
   useEffect(() => {
     if (params.tab === 'planned' || params.tab === 'want_to_go' || params.tab === 'been_there') {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setTab(params.tab);
     }
   }, [params.tab]);
@@ -75,6 +92,17 @@ export default function Places() {
   const places = usePlaces(couple?.id);
   const reviews = useCoupleReviews(couple?.id);
   const reorder = useReorderPlaces(couple?.id);
+  const deletePlace = useDeletePlace(couple?.id);
+  const addTodo = useAddTodo(couple?.id);
+  const topPlaces = useTopPlaces(tab === 'top' && !!couple);
+  const saveTop = useSaveTopPlace(couple?.id);
+
+  const remindAbout = (entry: CouplePlace) => {
+    addTodo.mutate(
+      { title: `Go to ${entry.places.name} 📍`, placeId: entry.places.id },
+      { onSuccess: () => Alert.alert('Reminder set', `Added "${entry.places.name}" to your To-Do list.`) }
+    );
+  };
 
   const refresh = (
     <RefreshControl
@@ -106,16 +134,27 @@ export default function Places() {
     [places.data]
   );
 
-  // "Want to go" holds wishes and not-yet-confirmed proposals; "Been there"
-  // is anywhere you've actually visited, whatever its current plan status.
+  // "Want to go" holds wishes and not-yet-confirmed proposals (drag to rank).
   const rankList = useMemo(
+    () => places.data?.filter((e) => e.status === 'want_to_go' || e.status === 'pending') ?? [],
+    [places.data]
+  );
+
+  // Average of the couple's heart ratings for a place (0 when unrated).
+  const ratingFor = (placeId: string) => {
+    const stars = reviews.data?.filter((r) => r.place_id === placeId).map((r) => r.stars) ?? [];
+    return stars.length ? stars.reduce((sum, s) => sum + s, 0) / stars.length : 0;
+  };
+
+  // "Visited" ranks itself: best-rated first, then most-visited.
+  const visitedList = useMemo(
     () =>
-      places.data?.filter((e) =>
-        tab === 'want_to_go'
-          ? e.status === 'want_to_go' || e.status === 'pending'
-          : e.visit_count > 0 || e.status === 'been_there'
-      ) ?? [],
-    [places.data, tab]
+      [...(places.data?.filter((e) => e.visit_count > 0 || e.status === 'been_there') ?? [])].sort(
+        (a, b) =>
+          ratingFor(b.places.id) - ratingFor(a.places.id) || b.visit_count - a.visit_count
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [places.data, reviews.data]
   );
 
   const beenCount = useMemo(
@@ -150,25 +189,39 @@ export default function Places() {
   const renderDraggable = ({ item, drag, isActive }: RenderItemParams<CouplePlace>) => (
     <ScaleDecorator>
       <View style={styles.cardWrap}>
-        <PhotoCard
-          entry={item}
-          tint={tint}
-          myStars={myStarsFor(item.places.id)}
-          statusOverride={pendingLabel(item)}
-          onPress={() => openDetail(item)}
-          onGripLongPress={drag}
-          dragging={isActive}
-        />
+        <SwipeablePlaceCard
+          onRemind={() => remindAbout(item)}
+          onDelete={() => deletePlace.mutate(item)}>
+          <PhotoCard
+            entry={item}
+            tint={tint}
+            myStars={myStarsFor(item.places.id)}
+            statusOverride={pendingLabel(item)}
+            onPress={() => openDetail(item)}
+            onGripLongPress={drag}
+            dragging={isActive}
+          />
+        </SwipeablePlaceCard>
       </View>
     </ScaleDecorator>
   );
 
   const header = (
     <View style={styles.header}>
-      <Title>Places</Title>
+      <View style={styles.titleRow}>
+        <Title>Places</Title>
+        <Pressable
+          onPress={() => router.push('/places/planner')}
+          hitSlop={8}
+          style={styles.planButton}
+          accessibilityLabel="Plan a date with AI">
+          <Text style={styles.planButtonLabel}>✨ Plan</Text>
+        </Pressable>
+      </View>
       {tab === 'been_there' && (
         <Text style={styles.beenSummary}>
-          We've been to <Text style={styles.beenSummaryStrong}>{beenCount}</Text>{' '}
+          {"We've been to "}
+          <Text style={styles.beenSummaryStrong}>{beenCount}</Text>{' '}
           {beenCount === 1 ? 'place' : 'different places'} 📍
         </Text>
       )}
@@ -193,8 +246,7 @@ export default function Places() {
           {header}
           {planned.length === 0 && (
             <Text style={styles.empty}>
-              Nothing confirmed yet — propose a date from "Want to go", and it lands here once
-              {' '}your person confirms 📅
+              {"Nothing confirmed yet — propose a date from \"Want to go\", and it lands here once your person confirms 📅"}
             </Text>
           )}
           {planned.map((entry, index) => {
@@ -207,15 +259,95 @@ export default function Places() {
             return (
               <View key={entry.id} style={styles.plannedGroup}>
                 <SectionLabel color={isNext ? palette.blue : undefined}>{label}</SectionLabel>
-                <PhotoCard
-                  entry={entry}
-                  tint={tint}
-                  height={isNext ? 118 : 100}
-                  onPress={() => openDetail(entry)}
-                />
+                <SwipeablePlaceCard
+                  onRemind={() => remindAbout(entry)}
+                  onDelete={() => deletePlace.mutate(entry)}>
+                  <PhotoCard
+                    entry={entry}
+                    tint={tint}
+                    height={isNext ? 118 : 100}
+                    onPress={() => openDetail(entry)}
+                  />
+                </SwipeablePlaceCard>
               </View>
             );
           })}
+        </ScrollView>
+      ) : tab === 'been_there' ? (
+        <ScrollView
+          contentContainerStyle={styles.listContent}
+          refreshControl={refresh}
+          keyboardShouldPersistTaps="handled">
+          {header}
+          {visitedList.length === 0 && (
+            <Text style={styles.empty}>{"Nowhere yet — your story's just getting started."}</Text>
+          )}
+          {visitedList.map((entry) => (
+            <View key={entry.id} style={styles.cardWrap}>
+              <SwipeablePlaceCard
+                onRemind={() => remindAbout(entry)}
+                onDelete={() => deletePlace.mutate(entry)}>
+                <PhotoCard
+                  entry={entry}
+                  tint={tint}
+                  hearts={Math.round(ratingFor(entry.places.id))}
+                  statusOverride={`Visited ${entry.visit_count} ${
+                    entry.visit_count === 1 ? 'time' : 'times'
+                  } with ${partnerName}`}
+                  onPress={() => openDetail(entry)}
+                />
+              </SwipeablePlaceCard>
+            </View>
+          ))}
+        </ScrollView>
+      ) : tab === 'top' ? (
+        <ScrollView
+          contentContainerStyle={styles.listContent}
+          refreshControl={refresh}
+          keyboardShouldPersistTaps="handled">
+          {header}
+          <Text style={styles.topIntro}>
+            The community&apos;s favorites — rated in 爱心 by couples like you. Aggregates only,
+            never names.
+          </Text>
+          {topPlaces.data?.length === 0 && (
+            <Text style={styles.empty}>
+              No community ratings yet — rate your first visit and start the list 💗
+            </Text>
+          )}
+          {topPlaces.data?.map((tp, i) => (
+            <View key={tp.place_id} style={styles.topRow}>
+              <Text style={styles.topRank}>{i + 1}</Text>
+              <View style={styles.topMain}>
+                <Text style={styles.topName} numberOfLines={1}>
+                  {tp.name}
+                </Text>
+                <Text style={styles.topMeta}>
+                  {[
+                    tp.category,
+                    `${tp.couple_count} couple${Number(tp.couple_count) === 1 ? '' : 's'}`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Text>
+              </View>
+              <View style={styles.topHearts}>
+                <HeartIcon size={13} color={palette.pink} filled />
+                <Text style={styles.topHeartsNum}>{Number(tp.avg_hearts).toFixed(1)}</Text>
+              </View>
+              {tp.saved ? (
+                <Text style={styles.topSaved}>✓</Text>
+              ) : (
+                <Pressable
+                  onPress={() => saveTop.mutate(tp.place_id)}
+                  hitSlop={8}
+                  style={styles.topAdd}
+                  accessibilityLabel={`Add ${tp.name} to Want to go`}>
+                  <Text style={styles.topAddLabel}>＋</Text>
+                </Pressable>
+              )}
+            </View>
+          ))}
         </ScrollView>
       ) : (
         <DraggableFlatList
@@ -227,14 +359,21 @@ export default function Places() {
           ListHeaderComponent={header}
           ListEmptyComponent={
             <Text style={styles.empty}>
-              {tab === 'want_to_go'
-                ? 'Nothing saved yet. Add the first spot you two should try 🍜'
-                : "Nowhere yet — your story's just getting started."}
+              Nothing saved yet. Tap ＋ to add the first spot you two should try 🍜
             </Text>
           }
-          ListFooterComponent={<AddPlaceRow coupleId={couple.id} />}
           contentContainerStyle={styles.listContent}
         />
+      )}
+
+      {/* Adding starts from a wish or a memory — never from the agenda or the community list. */}
+      {(tab === 'want_to_go' || tab === 'been_there') && (
+        <Pressable
+          onPress={() => router.push({ pathname: '/places/[id]', params: { id: 'new' } })}
+          style={styles.fab}
+          accessibilityLabel="Add a place">
+          <Text style={styles.fabLabel}>＋</Text>
+        </Pressable>
       )}
     </View>
   );
@@ -248,39 +387,117 @@ function formatCountdown(iso: string): string {
   return `${days} days`;
 }
 
-function AddPlaceRow({ coupleId }: { coupleId: string }) {
-  const [name, setName] = useState('');
-  const addPlace = useAddPlace(coupleId);
-
-  const submit = () => {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    addPlace.mutate({ name: trimmed }, { onSuccess: () => setName('') });
-  };
-
-  return (
-    <View style={styles.addRow}>
-      <Text style={styles.addPlus}>＋</Text>
-      <TextInput
-        value={name}
-        onChangeText={setName}
-        placeholder="Add a place…"
-        placeholderTextColor={palette.muted}
-        style={styles.addInput}
-        onSubmitEditing={submit}
-        returnKeyType="done"
-      />
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
+const createStyles = (palette: Palette) => StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: palette.bg,
   },
   header: {
     gap: 2,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  planButton: {
+    borderRadius: 999,
+    backgroundColor: palette.bluefill,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+  },
+  planButtonLabel: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: palette.blue,
+  },
+  topIntro: {
+    fontSize: 12.5,
+    color: palette.muted,
+    lineHeight: 18,
+    marginBottom: 4,
+  },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.line,
+  },
+  topRank: {
+    fontFamily: serif.medium,
+    fontSize: 17,
+    color: palette.muted,
+    width: 20,
+    textAlign: 'center',
+  },
+  topMain: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
+  },
+  topName: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: palette.ink,
+  },
+  topMeta: {
+    fontSize: 12,
+    color: palette.muted,
+  },
+  topHearts: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  topHeartsNum: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: palette.ink,
+    fontVariant: ['tabular-nums'],
+  },
+  topSaved: {
+    fontSize: 14,
+    color: palette.muted,
+    width: 26,
+    textAlign: 'center',
+  },
+  topAdd: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: palette.line,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topAddLabel: {
+    fontSize: 15,
+    color: palette.cherry,
+    marginTop: -1,
+  },
+  fab: {
+    position: 'absolute',
+    right: 22,
+    bottom: 24,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: palette.cherry,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: palette.ink,
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 5,
+  },
+  fabLabel: {
+    color: '#FFFFFF',
+    fontSize: 28,
+    lineHeight: 32,
+    marginTop: -2,
   },
   beenSummary: {
     fontSize: 13.5,
@@ -329,23 +546,5 @@ const styles = StyleSheet.create({
     color: palette.muted,
     textAlign: 'center',
     lineHeight: 20,
-  },
-  addRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 12,
-    marginTop: 6,
-  },
-  addPlus: {
-    color: palette.cherry,
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  addInput: {
-    flex: 1,
-    fontSize: 14.5,
-    color: palette.ink,
-    paddingVertical: 2,
   },
 });

@@ -3,11 +3,13 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
 
 import { Button, Card, ErrorText, Field, Screen, Subtitle, Title } from '@/components/ui';
-import { palette } from '@/constants/palette';
+import { type Palette } from '@/constants/palette';
 import { supabase } from '@/lib/supabase';
+import { useThemedStyles } from '@/lib/theme';
 
 /** SMS code entry — the code is requested as soon as this screen opens. */
 export default function VerifyPhone() {
+  const styles = useThemedStyles(createStyles);
   const { phone } = useLocalSearchParams<{ phone: string }>();
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -92,7 +94,7 @@ export default function VerifyPhone() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: Palette) => StyleSheet.create({
   resend: {
     alignSelf: 'center',
     color: palette.muted,

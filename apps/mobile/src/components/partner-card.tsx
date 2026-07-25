@@ -2,7 +2,8 @@ import { router } from 'expo-router';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Avatar } from '@/components/avatar';
-import { palette, serif } from '@/constants/palette';
+import { type Palette, serif } from '@/constants/palette';
+import { useThemedStyles } from '@/lib/theme';
 import type { Profile } from '@/lib/types';
 
 /** Days until the next occurrence of a birthday (0 = today 🎂). */
@@ -32,6 +33,7 @@ type PartnerCardProps = {
 
 /** The partner at a glance: photo, birthday, preferences, wish list. */
 export function PartnerCard({ partner, wishCount, visible, onClose }: PartnerCardProps) {
+  const styles = useThemedStyles(createStyles);
   const go = (push: () => void) => {
     onClose();
     push();
@@ -92,7 +94,7 @@ export function PartnerCard({ partner, wishCount, visible, onClose }: PartnerCar
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: Palette) => StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(27, 24, 32, 0.45)',

@@ -5,7 +5,8 @@ import { Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'r
 import { Avatar } from '@/components/avatar';
 import { IdentityRow } from '@/components/identity-linker';
 import { Screen, Subtitle, Title } from '@/components/ui';
-import { CARD_COLORS, palette } from '@/constants/palette';
+import { CARD_COLORS, type Palette } from '@/constants/palette';
+import { useTheme, useThemedStyles, type ThemeMode } from '@/lib/theme';
 import { useCouple, useInitiateEndOfStory, useWithdrawEndOfStory } from '@/hooks/use-couple';
 import {
   useMyProfile,
@@ -24,7 +25,15 @@ function toISODate(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+const THEME_MODES: { key: ThemeMode; label: string }[] = [
+  { key: 'system', label: 'System' },
+  { key: 'light', label: 'Light' },
+  { key: 'dark', label: 'Dark' },
+];
+
 export default function Me() {
+  const { palette, mode, setMode } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const { session } = useAuth();
   const couple = useCouple().data;
   const profile = useMyProfile();
@@ -38,6 +47,7 @@ export default function Me() {
   const [name, setName] = useState('');
   const [editingName, setEditingName] = useState(false);
   const [showBirthdayCal, setShowBirthdayCal] = useState(false);
+  const [exporting, setExporting] = useState(false);
   useEffect(() => {
     if (profile.data) setName(profile.data.display_name);
   }, [profile.data]);
@@ -62,6 +72,24 @@ export default function Me() {
     const next =
       CARD_COLOR_KEYS[(CARD_COLOR_KEYS.indexOf(colorKey) + 1) % CARD_COLOR_KEYS.length];
     setCardColor.mutate(next);
+  };
+
+  const cycleTheme = () => {
+    const index = THEME_MODES.findIndex((m) => m.key === mode);
+    setMode(THEME_MODES[(index + 1) % THEME_MODES.length].key);
+  };
+
+  const runExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const { exportCoupleData } = await import('@/lib/export');
+      await exportCoupleData();
+    } catch (e) {
+      Alert.alert('Export failed', e instanceof Error ? e.message : String(e));
+    } finally {
+      setExporting(false);
+    }
   };
 
   const confirmEndOfStory = () => {
@@ -143,11 +171,18 @@ export default function Me() {
         <Pressable onPress={cycleCardColor} style={styles.row}>
           <Text style={styles.rowLabel}>Card color</Text>
           <View style={styles.colorValue}>
-            <View style={[styles.dot, { backgroundColor: CARD_COLORS[colorKey].value }]} />
+            <View style={[styles.dot, { backgroundColor: CARD_COLORS[colorKey].hex }]} />
             <Text style={styles.rowValue}>
               {setCardColor.isPending ? '…' : CARD_COLORS[colorKey].label} ›
             </Text>
           </View>
+        </Pressable>
+
+        <Pressable onPress={cycleTheme} style={styles.row}>
+          <Text style={styles.rowLabel}>Appearance</Text>
+          <Text style={styles.rowValue}>
+            {THEME_MODES.find((m) => m.key === mode)?.label} ›
+          </Text>
         </Pressable>
 
         <Pressable onPress={() => setShowBirthdayCal((v) => !v)} style={styles.row}>
@@ -172,6 +207,13 @@ export default function Me() {
         {/* Every account links one email and one phone number. */}
         <IdentityRow kind="email" current={session.user.email ?? null} />
         <IdentityRow kind="phone" current={session.user.phone || null} />
+
+        {couple && (
+          <Pressable onPress={runExport} style={styles.row}>
+            <Text style={styles.rowLabel}>Export our data</Text>
+            <Text style={styles.rowValue}>{exporting ? 'Preparing…' : 'JSON ›'}</Text>
+          </Pressable>
+        )}
       </View>
 
       {couple && (
@@ -204,7 +246,7 @@ export default function Me() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: Palette) => StyleSheet.create({
   avatarWrap: {
     alignItems: 'center',
     gap: 7,
