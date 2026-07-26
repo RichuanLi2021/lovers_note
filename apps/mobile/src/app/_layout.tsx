@@ -20,7 +20,18 @@ import { ThemeProvider, useTheme } from '@/lib/theme';
 
 SplashScreen.preventAutoHideAsync();
 
-const queryClient = new QueryClient();
+// Without these, staleTime defaults to 0: every tab switch refetches, re-signs
+// every storage URL, and re-downloads every photo.
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 5 * 60_000,
+      gcTime: 30 * 60_000,
+      refetchOnWindowFocus: false,
+      retry: 1,
+    },
+  },
+});
 
 function RootNavigator() {
   const { palette, isDark } = useTheme();

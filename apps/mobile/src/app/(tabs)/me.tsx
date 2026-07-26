@@ -4,8 +4,16 @@ import { Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'r
 
 import { Avatar } from '@/components/avatar';
 import { IdentityRow } from '@/components/identity-linker';
-import { Screen, Subtitle, Title } from '@/components/ui';
-import { CARD_COLORS, type Palette } from '@/constants/palette';
+import { Button, Card, Chip, IconTileRow, Screen, SectionLabel } from '@/components/ui';
+import {
+  ACCENTS,
+  CARD_COLORS,
+  elevation,
+  radius,
+  space,
+  type as typeScale,
+  type Palette,
+} from '@/constants/palette';
 import { useTheme, useThemedStyles, type ThemeMode } from '@/lib/theme';
 import { useCouple, useInitiateEndOfStory, useWithdrawEndOfStory } from '@/hooks/use-couple';
 import {
@@ -32,7 +40,7 @@ const THEME_MODES: { key: ThemeMode; label: string }[] = [
 ];
 
 export default function Me() {
-  const { palette, mode, setMode } = useTheme();
+  const { palette, mode, setMode, accent, setAccent } = useTheme();
   const styles = useThemedStyles(createStyles);
   const { session } = useAuth();
   const couple = useCouple().data;
@@ -123,198 +131,212 @@ export default function Me() {
     setBirthday.mutate(toISODate(date));
   };
 
+  const relationship = couple
+    ? `${couple.mode === 'lovers' ? 'Lovers' : 'Talking Stage'} with ${partner?.display_name ?? 'your person'}`
+    : 'Not paired yet';
+
   return (
-    <Screen>
-      <Title>Me</Title>
-      <Subtitle>{session.user.email ?? session.user.phone ?? 'Guest'}</Subtitle>
-
-      <Pressable onPress={() => setAvatar.mutate()} style={styles.avatarWrap}>
-        <Avatar url={profile.data?.avatar_url} name={profile.data?.display_name} size={76} />
-        <Text style={styles.avatarHint}>
-          {setAvatar.isPending ? 'Uploading…' : 'Change photo'}
-        </Text>
-      </Pressable>
-
-      <View style={styles.list}>
-        <View style={styles.row}>
-          <Text style={styles.rowLabel}>Display name</Text>
-          {editingName ? (
-            <TextInput
-              value={name}
-              onChangeText={setName}
-              style={styles.rowInput}
-              autoFocus
-              maxLength={40}
-              onBlur={saveName}
-              onSubmitEditing={saveName}
-              returnKeyType="done"
-            />
-          ) : (
-            <Pressable onPress={() => setEditingName(true)} hitSlop={8}>
-              <Text style={styles.rowValue}>
-                {updateName.isPending ? '…' : (profile.data?.display_name ?? '—')} ›
-              </Text>
-            </Pressable>
-          )}
-        </View>
-
-        {couple && (
-          <View style={styles.row}>
-            <Text style={styles.rowLabel}>Relationship</Text>
-            <Text style={styles.rowValue}>
-              {couple.mode === 'lovers' ? 'Lovers' : 'Talking Stage'} with{' '}
-              {partner?.display_name ?? 'your person'}
-            </Text>
+    <Screen
+      loading={profile.isLoading}
+      error={profile.isError}
+      onRetry={() => profile.refetch()}>
+      <View style={styles.header}>
+        <Pressable
+          onPress={() => setAvatar.mutate()}
+          accessibilityRole="button"
+          accessibilityLabel="Change profile photo"
+          style={({ pressed }) => [styles.avatarPress, pressed && styles.pressed]}>
+          <View style={styles.avatarRing}>
+            <Avatar url={profile.data?.avatar_url} name={profile.data?.display_name} size={84} />
           </View>
+          <Text style={styles.avatarHint}>
+            {setAvatar.isPending ? 'Uploading…' : 'Change photo'}
+          </Text>
+        </Pressable>
+
+        {editingName ? (
+          <TextInput
+            value={name}
+            onChangeText={setName}
+            style={styles.nameInput}
+            autoFocus
+            maxLength={40}
+            onBlur={saveName}
+            onSubmitEditing={saveName}
+            returnKeyType="done"
+            accessibilityLabel="Display name"
+          />
+        ) : (
+          <Pressable
+            onPress={() => setEditingName(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Edit display name"
+            hitSlop={space.md}
+            style={({ pressed }) => [styles.namePress, pressed && styles.pressed]}>
+            <Text style={styles.name}>
+              {updateName.isPending ? '…' : (profile.data?.display_name ?? '—')}
+            </Text>
+          </Pressable>
         )}
 
-        <Pressable onPress={cycleCardColor} style={styles.row}>
-          <Text style={styles.rowLabel}>Card color</Text>
-          <View style={styles.colorValue}>
-            <View style={[styles.dot, { backgroundColor: CARD_COLORS[colorKey].hex }]} />
-            <Text style={styles.rowValue}>
-              {setCardColor.isPending ? '…' : CARD_COLORS[colorKey].label} ›
-            </Text>
-          </View>
-        </Pressable>
+        <Text style={styles.relationship}>{relationship}</Text>
+      </View>
 
-        <Pressable onPress={cycleTheme} style={styles.row}>
-          <Text style={styles.rowLabel}>Appearance</Text>
-          <Text style={styles.rowValue}>
-            {THEME_MODES.find((m) => m.key === mode)?.label} ›
-          </Text>
-        </Pressable>
+      <View style={styles.group}>
+        <SectionLabel>Theme color</SectionLabel>
+        <View style={styles.accentRow}>
+          {ACCENTS.map((option) => (
+            <Chip
+              key={option.key}
+              label={option.label}
+              active={accent === option.key}
+              onPress={() => setAccent(option.key)}
+            />
+          ))}
+        </View>
+      </View>
 
-        <Pressable onPress={() => setShowBirthdayCal((v) => !v)} style={styles.row}>
-          <Text style={styles.rowLabel}>Birthday</Text>
-          <Text style={styles.rowValue}>
-            {setBirthday.isPending ? '…' : (profile.data?.birthday ?? 'Add')} ›
-          </Text>
-        </Pressable>
+      <View style={styles.group}>
+        <SectionLabel>Settings</SectionLabel>
+        <IconTileRow
+          icon="🌗"
+          label="Appearance"
+          value={THEME_MODES.find((m) => m.key === mode)?.label}
+          onPress={cycleTheme}
+        />
+        <IconTileRow
+          icon="🎨"
+          label="Card color"
+          value={setCardColor.isPending ? '…' : CARD_COLORS[colorKey].label}
+          onPress={cycleCardColor}
+        />
+        <IconTileRow
+          icon="🎂"
+          label="Birthday"
+          value={setBirthday.isPending ? '…' : (profile.data?.birthday ?? 'Add')}
+          onPress={() => setShowBirthdayCal((v) => !v)}
+        />
         {showBirthdayCal && (
-          <DateTimePicker
-            value={
-              profile.data?.birthday ? new Date(profile.data.birthday) : new Date(2000, 0, 1)
-            }
-            mode="date"
-            display={Platform.OS === 'ios' ? 'inline' : 'default'}
-            maximumDate={new Date()}
-            onChange={onBirthdayChange}
-            accentColor={palette.cherry}
-          />
+          <Card>
+            <DateTimePicker
+              value={
+                profile.data?.birthday ? new Date(profile.data.birthday) : new Date(2000, 0, 1)
+              }
+              mode="date"
+              display={Platform.OS === 'ios' ? 'inline' : 'default'}
+              maximumDate={new Date()}
+              onChange={onBirthdayChange}
+              accentColor={palette.accent}
+            />
+          </Card>
         )}
 
         {/* Every account links one email and one phone number. */}
-        <IdentityRow kind="email" current={session.user.email ?? null} />
-        <IdentityRow kind="phone" current={session.user.phone || null} />
+        <Card>
+          <IdentityRow kind="email" current={session.user.email ?? null} />
+          <IdentityRow kind="phone" current={session.user.phone || null} />
+        </Card>
 
         {couple && (
-          <Pressable onPress={runExport} style={styles.row}>
-            <Text style={styles.rowLabel}>Export our data</Text>
-            <Text style={styles.rowValue}>{exporting ? 'Preparing…' : 'JSON ›'}</Text>
-          </Pressable>
+          <IconTileRow
+            icon="📤"
+            label="Export our data"
+            value={exporting ? 'Preparing…' : 'JSON'}
+            onPress={runExport}
+          />
         )}
       </View>
 
       {couple && (
-        <View style={styles.dangerBlock}>
+        <View style={styles.group}>
           {couple.status === 'active' && (
-            <Pressable onPress={confirmEndOfStory} hitSlop={6}>
-              <Text style={styles.dangerText}>End of Story…</Text>
-            </Pressable>
+            <IconTileRow icon="🕯️" label="End of Story…" tone="danger" onPress={confirmEndOfStory} />
           )}
           {couple.status === 'last_chapter' &&
             (isInitiator ? (
-              <Pressable onPress={() => withdrawEnd.mutate()} hitSlop={6}>
-                <Text style={styles.dangerText}>
-                  {withdrawEnd.isPending ? '…' : 'Change of heart — stay together'}
-                </Text>
-              </Pressable>
+              <IconTileRow
+                icon="🤍"
+                label={withdrawEnd.isPending ? '…' : 'Change of heart — stay together'}
+                onPress={() => withdrawEnd.mutate()}
+              />
             ) : (
-              <Text style={styles.mutedLine}>
-                Your Last Chapter is under way. Only {partner?.display_name ?? 'your person'} can
-                withdraw it.
-              </Text>
+              <Card>
+                <Text style={styles.mutedLine}>
+                  Your Last Chapter is under way. Only {partner?.display_name ?? 'your person'} can
+                  withdraw it.
+                </Text>
+              </Card>
             ))}
         </View>
       )}
 
-      <Pressable onPress={confirmSignOut} hitSlop={6} style={styles.signOutWrap}>
-        <Text style={styles.signOut}>Sign out</Text>
-      </Pressable>
+      <View style={styles.signOutWrap}>
+        <Button title="Sign out" onPress={confirmSignOut} variant="ghost" />
+      </View>
     </Screen>
   );
 }
 
-const createStyles = (palette: Palette) => StyleSheet.create({
-  avatarWrap: {
-    alignItems: 'center',
-    gap: 7,
-    marginTop: 6,
-  },
-  avatarHint: {
-    fontSize: 12.5,
-    fontWeight: '600',
-    color: palette.cherry,
-  },
-  list: {
-    marginTop: 8,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 16,
-    paddingVertical: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: palette.line,
-  },
-  rowLabel: {
-    fontSize: 15,
-    color: palette.ink,
-  },
-  rowValue: {
-    fontSize: 13.5,
-    color: palette.muted,
-  },
-  rowInput: {
-    flex: 1,
-    textAlign: 'right',
-    fontSize: 15,
-    color: palette.ink,
-    paddingVertical: 0,
-  },
-  colorValue: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-  },
-  dot: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#D9CBD2',
-  },
-  dangerBlock: {
-    marginTop: 22,
-    gap: 10,
-  },
-  dangerText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: palette.cherry,
-  },
-  mutedLine: {
-    fontSize: 13.5,
-    color: palette.muted,
-    lineHeight: 19,
-  },
-  signOutWrap: {
-    marginTop: 14,
-  },
-  signOut: {
-    fontSize: 14.5,
-    color: palette.muted,
-  },
-});
+const createStyles = (palette: Palette) =>
+  StyleSheet.create({
+    header: {
+      alignItems: 'center',
+      gap: space.sm,
+      paddingTop: space.sm,
+      paddingBottom: space.xs,
+    },
+    avatarPress: {
+      alignItems: 'center',
+      gap: space.sm,
+    },
+    avatarRing: {
+      padding: space.xs,
+      borderRadius: radius.pill,
+      backgroundColor: palette.surface,
+    },
+    avatarHint: {
+      ...typeScale.label,
+      color: palette.accent,
+    },
+    namePress: {
+      paddingVertical: space.xs,
+    },
+    name: {
+      ...typeScale.title,
+      color: palette.ink,
+      textAlign: 'center',
+    },
+    nameInput: {
+      ...typeScale.title,
+      color: palette.ink,
+      textAlign: 'center',
+      minWidth: 180,
+      paddingVertical: space.xs,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: palette.line,
+    },
+    relationship: {
+      ...typeScale.caption,
+      color: palette.muted,
+      textAlign: 'center',
+    },
+    group: {
+      gap: space.sm,
+    },
+    accentRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: space.sm,
+    },
+    mutedLine: {
+      ...typeScale.caption,
+      color: palette.muted,
+      lineHeight: 19,
+    },
+    pressed: {
+      opacity: 0.8,
+    },
+    signOutWrap: {
+      marginTop: space.sm,
+    },
+  });

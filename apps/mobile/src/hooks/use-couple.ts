@@ -6,7 +6,7 @@ import { uriToArrayBuffer } from '@/lib/storage';
 import type { Couple, CoupleMode, Invite, Milestone } from '@/lib/types';
 
 const COUPLE_SELECT =
-  'id, status, mode, anniversary, started_at, last_chapter_at, cooldown_days, disconnect_initiator, background_path, ' +
+  'id, status, mode, anniversary, started_at, last_chapter_at, cooldown_days, disconnect_initiator, background_path, milestone_target, ' +
   'couple_members(user_id, users(id, display_name, avatar_url, birthday))';
 
 /**
@@ -126,6 +126,40 @@ export function useSetAnniversary() {
   });
 }
 
+export type CheckinResult = { streak: number; awarded: string[] } | null;
+
+/**
+ * 打卡 — records today's presence and awards any due badges (flame streaks,
+ * time-together ladder, the couple's custom target). Called on Zone mount.
+ */
+export function useCheckin(coupleId: string | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (): Promise<CheckinResult> => {
+      const { data, error } = await supabase.rpc('record_checkin');
+      if (error) throw error;
+      return (data ?? null) as CheckinResult;
+    },
+    onSuccess: (result) => {
+      if (result?.awarded?.length) {
+        queryClient.invalidateQueries({ queryKey: ['milestones', coupleId] });
+      }
+    },
+  });
+}
+
+/** Set (or clear with null) the couple's own next-milestone day target. */
+export function useSetMilestoneTarget() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (days: number | null): Promise<void> => {
+      const { error } = await supabase.rpc('set_milestone_target', { p_days: days });
+      if (error) throw error;
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['couple'] }),
+  });
+}
+
 export function useMilestones(coupleId: string | undefined) {
   return useQuery({
     queryKey: ['milestones', coupleId],
@@ -134,6 +168,7 @@ export function useMilestones(coupleId: string | undefined) {
       const { data, error } = await supabase
         .from('milestones')
         .select('id, badge_key, awarded_at, seen_by')
+        .eq('couple_id', coupleId!)
         .order('awarded_at', { ascending: false });
       if (error) throw error;
       return (data ?? []) as Milestone[];

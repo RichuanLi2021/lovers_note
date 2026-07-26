@@ -50,6 +50,8 @@ export type Couple = {
   cooldown_days: number;
   disconnect_initiator: string | null;
   background_path: string | null;
+  /** The couple's own next-milestone goal in days; null = built-in ladder. */
+  milestone_target: number | null;
   couple_members: CoupleMember[];
   /** Client-side: short-lived signed URL for background_path. */
   background_url?: string | null;
@@ -85,6 +87,8 @@ export type CouplePlace = {
   /** Last visit date; visits are independent of the plan status. */
   visited_at: string | null;
   visit_count: number;
+  /** Google-Maps-style category: food | togo | shopping | groceries. */
+  plan_category: string;
   planned_for: string | null;
   address: string | null;
   proposed_by: string | null;

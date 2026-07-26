@@ -1,12 +1,21 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Avatar } from '@/components/avatar';
-import { SectionLabel } from '@/components/ui';
-import { type Palette, serif } from '@/constants/palette';
-import { useTheme, useThemedStyles } from '@/lib/theme';
+import {
+  Button,
+  Card,
+  Chip,
+  Composer,
+  EmptyState,
+  Screen,
+  SectionLabel,
+  Subtitle,
+  Title,
+} from '@/components/ui';
+import { radius, space, type, type Palette } from '@/constants/palette';
+import { useThemedStyles } from '@/lib/theme';
 import { useCouple } from '@/hooks/use-couple';
 import { PREF_CATEGORIES, useAddPreference, useDeletePreference, usePreferences } from '@/hooks/use-preferences';
 import { useAuth } from '@/lib/auth';
@@ -17,10 +26,8 @@ import type { PreferenceCategory } from '@/lib/types';
  * dishes, allergies, hobbies, idols, songs. Both partners read and write it.
  */
 export default function Preferences() {
-  const { palette } = useTheme();
   const styles = useThemedStyles(createStyles);
   const { about } = useLocalSearchParams<{ about: string }>();
-  const insets = useSafeAreaInsets();
   const { session } = useAuth();
   const couple = useCouple().data;
 
@@ -37,6 +44,7 @@ export default function Preferences() {
   const aboutUser = aboutMember?.users;
   const isMe = about === session.user.id;
   const title = isMe ? 'Your preferences' : `${aboutUser?.display_name ?? 'Their'}'s preferences`;
+  const activeCategory = PREF_CATEGORIES.find((c) => c.key === category);
 
   const submit = () => {
     const trimmed = body.trim();
@@ -57,199 +65,143 @@ export default function Preferences() {
   })).filter((g) => g.items.length > 0);
 
   return (
-    <ScrollView
-      style={styles.root}
-      contentContainerStyle={[styles.content, { paddingTop: insets.top + 16 }]}
-      keyboardShouldPersistTaps="handled">
-      <Pressable onPress={() => router.back()} hitSlop={8}>
-        <Text style={styles.back}>‹ Zone</Text>
-      </Pressable>
+    <Screen
+      loading={notes.isLoading}
+      error={notes.isError}
+      onRetry={() => notes.refetch()}
+      refreshing={notes.isRefetching}
+      onRefresh={() => notes.refetch()}>
+      <View style={styles.backRow}>
+        <Button title="‹ Zone" onPress={() => router.back()} variant="text" />
+      </View>
 
       <View style={styles.header}>
         <Avatar url={aboutUser?.avatar_url} name={aboutUser?.display_name} size={52} />
         <View style={styles.headerText}>
-          <Text style={styles.title}>{title}</Text>
-          <Text style={styles.sub}>
+          <Title>{title}</Title>
+          <Subtitle>
             {isMe
               ? `What ${couple.couple_members.find((m) => m.user_id !== about)?.users.display_name ?? 'your person'} should never forget about you`
               : 'A notebook you both keep — dishes, allergies, hobbies, idols…'}
-          </Text>
+          </Subtitle>
         </View>
       </View>
 
-      <View style={styles.addBlock}>
+      <Card tone="wash">
+        <SectionLabel>Add a note</SectionLabel>
         <View style={styles.chipRow}>
           {PREF_CATEGORIES.map((cat) => (
-            <Pressable
+            <Chip
               key={cat.key}
+              label={`${cat.emoji} ${cat.label}`}
+              active={category === cat.key}
               onPress={() => setCategory(cat.key)}
-              style={[styles.chip, category === cat.key && styles.chipOn]}>
-              <Text style={[styles.chipLabel, category === cat.key && styles.chipLabelOn]}>
-                {cat.emoji} {cat.label}
-              </Text>
-            </Pressable>
+            />
           ))}
         </View>
-        <View style={styles.addRow}>
-          <Text style={styles.addPlus}>＋</Text>
-          <TextInput
-            value={body}
-            onChangeText={setBody}
-            placeholder={`Add to ${PREF_CATEGORIES.find((c) => c.key === category)?.label.toLowerCase()}…`}
-            placeholderTextColor={palette.muted}
-            style={styles.addInput}
-            onSubmitEditing={submit}
-            returnKeyType="done"
-          />
-          {body.trim().length > 0 && (
-            <Pressable onPress={submit} hitSlop={8} disabled={addNote.isPending}>
-              <Text style={styles.addSave}>{addNote.isPending ? '…' : 'Save'}</Text>
-            </Pressable>
-          )}
-        </View>
-      </View>
+        <Composer
+          value={body}
+          onChangeText={setBody}
+          onSubmit={submit}
+          placeholder={`Add to ${activeCategory?.label.toLowerCase() ?? 'this list'}…`}
+          submitLabel="Save"
+          pending={addNote.isPending}
+          multiline={false}
+        />
+      </Card>
 
       {notes.data?.length === 0 && (
-        <Text style={styles.empty}>
-          Nothing recorded yet — start with a favorite dish or a dealbreaker 🍜
-        </Text>
+        <EmptyState
+          icon="📝"
+          title="Nothing recorded yet"
+          body={
+            isMe
+              ? 'Start with a favorite dish or a dealbreaker — they will thank you.'
+              : 'Start with a favorite dish or a dealbreaker you never want to forget.'
+          }
+        />
       )}
 
       {grouped.map((group) => (
-        <View key={group.key} style={styles.group}>
+        <Card key={group.key}>
           <SectionLabel>
             {group.emoji} {group.label}
           </SectionLabel>
-          {group.items.map((note) => (
-            <Pressable
-              key={note.id}
-              onLongPress={() => confirmDelete(note.id, note.body)}
-              style={styles.noteRow}>
-              <Text style={styles.noteBody}>{note.body}</Text>
-            </Pressable>
-          ))}
-        </View>
+          <View style={styles.group}>
+            {group.items.map((note) => (
+              <Pressable
+                key={note.id}
+                onLongPress={() => confirmDelete(note.id, note.body)}
+                accessibilityRole="button"
+                accessibilityLabel={`${group.label}: ${note.body}`}
+                accessibilityHint="Long press to remove this note"
+                style={({ pressed }) => [styles.noteRow, pressed && styles.notePressed]}>
+                <View style={styles.noteDot} />
+                <Text style={styles.noteBody}>{note.body}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </Card>
       ))}
 
       {(notes.data?.length ?? 0) > 0 && (
         <Text style={styles.hint}>Long-press a note to remove it.</Text>
       )}
-    </ScrollView>
+    </Screen>
   );
 }
 
-const createStyles = (palette: Palette) => StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: palette.bg,
-  },
-  content: {
-    paddingHorizontal: 24,
-    paddingBottom: 32,
-  },
-  back: {
-    fontSize: 13.5,
-    fontWeight: '600',
-    color: palette.blue,
-    paddingVertical: 4,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    marginTop: 10,
-  },
-  headerText: {
-    flex: 1,
-    gap: 2,
-  },
-  title: {
-    fontFamily: serif.medium,
-    fontSize: 24,
-    color: palette.ink,
-  },
-  sub: {
-    fontSize: 12.5,
-    color: palette.muted,
-    lineHeight: 17,
-  },
-  addBlock: {
-    marginTop: 16,
-    gap: 10,
-  },
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  chip: {
-    borderRadius: 999,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderWidth: 1,
-    borderColor: palette.line,
-  },
-  chipOn: {
-    backgroundColor: palette.blush,
-    borderColor: palette.blush,
-  },
-  chipLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: palette.muted,
-  },
-  chipLabelOn: {
-    color: palette.cherry,
-  },
-  addRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  addPlus: {
-    color: palette.cherry,
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  addInput: {
-    flex: 1,
-    fontSize: 14.5,
-    color: palette.ink,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: palette.line,
-    paddingVertical: 8,
-  },
-  addSave: {
-    color: palette.cherry,
-    fontSize: 13.5,
-    fontWeight: '600',
-  },
-  group: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: palette.line,
-    marginTop: 16,
-    paddingTop: 12,
-    gap: 8,
-  },
-  noteRow: {
-    paddingVertical: 2,
-  },
-  noteBody: {
-    fontSize: 14.5,
-    color: palette.ink,
-    lineHeight: 21,
-  },
-  empty: {
-    marginTop: 24,
-    fontSize: 14,
-    color: palette.muted,
-    textAlign: 'center',
-    lineHeight: 20,
-  },
-  hint: {
-    marginTop: 18,
-    fontSize: 12,
-    color: palette.muted,
-    textAlign: 'center',
-  },
-});
+const createStyles = (palette: Palette) =>
+  StyleSheet.create({
+    backRow: {
+      alignSelf: 'flex-start',
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: space.md,
+    },
+    headerText: {
+      flex: 1,
+      gap: space.xs,
+    },
+    chipRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: space.sm,
+    },
+    group: {
+      gap: space.xs,
+    },
+    noteRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: space.md - 2,
+      minHeight: 44,
+      paddingVertical: space.sm,
+      paddingHorizontal: space.sm,
+      borderRadius: radius.sm,
+      backgroundColor: palette.surfaceSunken,
+    },
+    notePressed: {
+      opacity: 0.8,
+    },
+    noteDot: {
+      width: space.sm - 2,
+      height: space.sm - 2,
+      borderRadius: radius.pill,
+      backgroundColor: palette.accentSoft,
+    },
+    noteBody: {
+      flex: 1,
+      ...type.body,
+      color: palette.ink,
+      lineHeight: 21,
+    },
+    hint: {
+      ...type.caption,
+      color: palette.muted,
+      textAlign: 'center',
+      marginTop: space.xs,
+    },
+  });

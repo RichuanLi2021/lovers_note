@@ -1,16 +1,23 @@
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { RequirePair } from '@/components/require-pair';
-import { Screen, SectionLabel, Subtitle, Title } from '@/components/ui';
-import { type Palette } from '@/constants/palette';
-import { useTheme, useThemedStyles } from '@/lib/theme';
+import {
+  Card,
+  Composer,
+  EmptyState,
+  Screen,
+  SectionLabel,
+  Subtitle,
+  Title,
+} from '@/components/ui';
+import { elevation, radius, space, type as typeScale, type Palette } from '@/constants/palette';
+import { useThemedStyles } from '@/lib/theme';
 import { useCouple } from '@/hooks/use-couple';
 import { useAddTodo, useDeleteTodo, useTodos, useToggleTodo } from '@/hooks/use-todos';
 import type { Todo } from '@/lib/types';
 
 export default function Todos() {
-  const { palette } = useTheme();
   const styles = useThemedStyles(createStyles);
   const couple = useCouple().data;
   const [title, setTitle] = useState('');
@@ -45,37 +52,47 @@ export default function Todos() {
 
   const open = todos.data?.filter((t) => !t.done_at) ?? [];
   const done = todos.data?.filter((t) => t.done_at) ?? [];
+  const isEmpty = todos.data?.length === 0;
 
   return (
-    <Screen>
+    <Screen
+      loading={todos.isLoading}
+      error={todos.isError}
+      onRetry={() => todos.refetch()}
+      refreshing={todos.isRefetching}
+      onRefresh={() => todos.refetch()}>
       <Title>To-Do</Title>
       <Subtitle>Things you two keep promising to do</Subtitle>
 
-      <View style={styles.list}>
-        {todos.data?.length === 0 && (
-          <Text style={styles.empty}>Your list is empty — dream something up 💭</Text>
-        )}
-        {open.map((todo) => (
-          <TodoRow
-            key={todo.id}
-            todo={todo}
-            onToggle={() => toggleTodo.mutate(todo)}
-            onLongPress={() => confirmDelete(todo)}
-          />
-        ))}
-        <View style={styles.addRow}>
-          <Text style={styles.addPlus}>＋</Text>
-          <TextInput
-            value={title}
-            onChangeText={setTitle}
-            placeholder="New…"
-            placeholderTextColor={palette.muted}
-            style={styles.addInput}
-            onSubmitEditing={submit}
-            returnKeyType="done"
-          />
-        </View>
-      </View>
+      <Card>
+        <Composer
+          value={title}
+          onChangeText={setTitle}
+          onSubmit={submit}
+          placeholder="Add something to do together…"
+          submitLabel="Add"
+          pending={addTodo.isPending}
+          multiline={false}
+          maxLength={120}
+        />
+      </Card>
+
+      {isEmpty && (
+        <EmptyState
+          icon="✅"
+          title="Your list is empty"
+          body="Dream something up — add the first thing above and you’ll both see it."
+        />
+      )}
+
+      {open.map((todo) => (
+        <TodoRow
+          key={todo.id}
+          todo={todo}
+          onToggle={() => toggleTodo.mutate(todo)}
+          onLongPress={() => confirmDelete(todo)}
+        />
+      ))}
 
       {done.length > 0 && (
         <View style={styles.doneBlock}>
@@ -106,11 +123,18 @@ function TodoRow({
   const styles = useThemedStyles(createStyles);
   const done = !!todo.done_at;
   return (
-    <Pressable onPress={onToggle} onLongPress={onLongPress} style={styles.todoRow}>
-      <View style={[styles.ring, done && styles.ringDone]}>
-        {done && <Text style={styles.ringCheck}>✓</Text>}
+    <Pressable
+      onPress={onToggle}
+      onLongPress={onLongPress}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: done }}
+      accessibilityLabel={todo.title}
+      accessibilityHint="Double tap to toggle. Long press to remove for both of you."
+      style={({ pressed }) => [styles.row, done && styles.rowDone, pressed && styles.pressed]}>
+      <View style={[styles.box, done && styles.boxDone]}>
+        {done && <Text style={styles.boxCheck}>✓</Text>}
       </View>
-      <View style={styles.todoTextWrap}>
+      <View style={styles.rowText}>
         <Text style={[styles.todoTitle, done && styles.todoTitleDone]}>{todo.title}</Text>
         {done && todo.done_at && (
           <Text style={styles.todoMeta}>done {new Date(todo.done_at).toLocaleDateString()}</Text>
@@ -120,81 +144,60 @@ function TodoRow({
   );
 }
 
-const createStyles = (palette: Palette) => StyleSheet.create({
-  list: {
-    marginTop: 4,
-  },
-  todoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    paddingVertical: 11,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: palette.line,
-  },
-  ring: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 1.6,
-    borderColor: '#CFCAD4',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  ringDone: {
-    borderColor: palette.cherry,
-    backgroundColor: palette.cherry,
-  },
-  ringCheck: {
-    color: '#fff',
-    fontSize: 11,
-    fontWeight: '700',
-    lineHeight: 13,
-  },
-  todoTextWrap: {
-    flex: 1,
-    gap: 1,
-  },
-  todoTitle: {
-    fontSize: 14.5,
-    color: palette.ink,
-  },
-  todoTitleDone: {
-    color: palette.muted,
-    textDecorationLine: 'line-through',
-    textDecorationColor: '#CFCAD4',
-  },
-  todoMeta: {
-    fontSize: 11.5,
-    color: palette.muted,
-  },
-  addRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 12,
-  },
-  addPlus: {
-    color: palette.cherry,
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  addInput: {
-    flex: 1,
-    fontSize: 14.5,
-    color: palette.ink,
-    paddingVertical: 2,
-  },
-  doneBlock: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: palette.line,
-    paddingTop: 13,
-    gap: 2,
-  },
-  empty: {
-    fontSize: 14,
-    color: palette.muted,
-    textAlign: 'center',
-    paddingVertical: 16,
-  },
-});
+const createStyles = (palette: Palette) =>
+  StyleSheet.create({
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: space.md,
+      minHeight: 56,
+      backgroundColor: palette.surfaceSunken,
+      borderRadius: radius.card,
+      paddingHorizontal: space.md + 2,
+      paddingVertical: space.md,
+    },
+    rowDone: {
+      opacity: 0.7,
+    },
+    pressed: {
+      opacity: 0.8,
+    },
+    box: {
+      width: 26,
+      height: 26,
+      borderRadius: radius.sm,
+      borderWidth: 2,
+      borderColor: palette.accentSoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    boxDone: {
+      borderColor: palette.accent,
+      backgroundColor: palette.accent,
+    },
+    boxCheck: {
+      ...typeScale.caption,
+      fontWeight: '800',
+      color: palette.onAccent,
+    },
+    rowText: {
+      flex: 1,
+      gap: space.xs,
+    },
+    todoTitle: {
+      ...typeScale.body,
+      color: palette.ink,
+    },
+    todoTitleDone: {
+      color: palette.muted,
+      textDecorationLine: 'line-through',
+      textDecorationColor: palette.line,
+    },
+    todoMeta: {
+      ...typeScale.caption,
+      color: palette.muted,
+    },
+    doneBlock: {
+      gap: space.sm,
+    },
+  });

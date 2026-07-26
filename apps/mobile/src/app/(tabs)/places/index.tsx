@@ -7,6 +7,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import DraggableFlatList, {
@@ -16,10 +17,13 @@ import DraggableFlatList, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PhotoCard } from '@/components/photo-card';
+import { PlanCategoryIcon } from '@/components/plan-category-icon';
 import { RequirePair } from '@/components/require-pair';
 import { SwipeablePlaceCard } from '@/components/swipeable-place-card';
-import { Screen, SectionLabel, Subtitle, Title } from '@/components/ui';
-import { cardColorValue, serif, type Palette } from '@/constants/palette';
+import { Chip, Screen, SectionLabel, Subtitle, TAB_BAR_CLEARANCE, Title } from '@/components/ui';
+import { cardColorValue, serif, space, type Palette } from '@/constants/palette';
+import { PLAN_CATEGORIES, planCategoryLabel, type PlanCategory } from '@/constants/plans';
+import { usePlansStore } from '@/lib/plans-store';
 import { useTheme, useThemedStyles } from '@/lib/theme';
 import { useCouple } from '@/hooks/use-couple';
 import {
@@ -30,7 +34,7 @@ import {
   useSaveTopPlace,
   useTopPlaces,
 } from '@/hooks/use-places';
-import { HeartIcon } from '@/components/icons';
+import { HeartIcon, SearchIcon } from '@/components/icons';
 import { useAddTodo } from '@/hooks/use-todos';
 import { useMyProfile } from '@/hooks/use-profile';
 import { useAuth } from '@/lib/auth';
@@ -71,15 +75,20 @@ function weekdayDate(iso: string): string {
 }
 
 export default function Places() {
-  const { palette } = useTheme();
+  const { palette, isDark } = useTheme();
   const styles = useThemedStyles(createStyles);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { session } = useAuth();
   const couple = useCouple().data;
   const profile = useMyProfile();
-  const params = useLocalSearchParams<{ tab?: string }>();
+  const params = useLocalSearchParams<{ tab?: string; category?: string }>();
   const [tab, setTab] = useState<PlacesTab>('planned');
+  // Shared with the tab bar, whose Plans icon follows the active category.
+  const category = usePlansStore((s) => s.category);
+  const setCategory = usePlansStore((s) => s.setCategory);
+  const [catsOpen, setCatsOpen] = useState(false);
+  const [query, setQuery] = useState('');
 
   // Deep links like /places?tab=want_to_go (e.g. the partner card's Wish List).
   useEffect(() => {
@@ -88,6 +97,14 @@ export default function Places() {
       setTab(params.tab);
     }
   }, [params.tab]);
+
+  // Deep links like /places?category=food (or category=all from "Everything").
+  useEffect(() => {
+    if (params.category === 'all' || PLAN_CATEGORIES.some((c) => c.key === params.category)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setCategory(params.category as PlanCategory | 'all');
+    }
+  }, [params.category]);
 
   const places = usePlaces(couple?.id);
   const reviews = useCoupleReviews(couple?.id);
@@ -115,7 +132,7 @@ export default function Places() {
     />
   );
 
-  const tint = cardColorValue(profile.data?.card_color);
+  const tint = cardColorValue(profile.data?.card_color, isDark);
 
   const myStarsFor = (placeId: string) =>
     reviews.data?.find((r) => r.place_id === placeId && r.user_id === session?.user.id)?.stars;
@@ -127,17 +144,28 @@ export default function Places() {
     return a.position - b.position;
   };
 
+  // Category + search filters apply across every list.
+  const q = query.trim().toLowerCase();
+  const inCategory = (e: CouplePlace) =>
+    (category === 'all' || e.plan_category === category) &&
+    (!q || e.places.name.toLowerCase().includes(q));
+
   // Agenda logic: nearest date first, undated plans last (by manual rank).
   // Only confirmed plans live here — proposals stay in "Want to go".
   const planned = useMemo(
-    () => [...(places.data?.filter((e) => e.status === 'planned') ?? [])].sort(byDate),
-    [places.data]
+    () => [...(places.data?.filter((e) => e.status === 'planned' && inCategory(e)) ?? [])].sort(byDate),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [places.data, category, q]
   );
 
   // "Want to go" holds wishes and not-yet-confirmed proposals (drag to rank).
   const rankList = useMemo(
-    () => places.data?.filter((e) => e.status === 'want_to_go' || e.status === 'pending') ?? [],
-    [places.data]
+    () =>
+      places.data?.filter(
+        (e) => (e.status === 'want_to_go' || e.status === 'pending') && inCategory(e)
+      ) ?? [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [places.data, category, q]
   );
 
   // Average of the couple's heart ratings for a place (0 when unrated).
@@ -149,12 +177,16 @@ export default function Places() {
   // "Visited" ranks itself: best-rated first, then most-visited.
   const visitedList = useMemo(
     () =>
-      [...(places.data?.filter((e) => e.visit_count > 0 || e.status === 'been_there') ?? [])].sort(
+      [
+        ...(places.data?.filter(
+          (e) => (e.visit_count > 0 || e.status === 'been_there') && inCategory(e)
+        ) ?? []),
+      ].sort(
         (a, b) =>
           ratingFor(b.places.id) - ratingFor(a.places.id) || b.visit_count - a.visit_count
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [places.data, reviews.data]
+    [places.data, reviews.data, category, q]
   );
 
   const beenCount = useMemo(
@@ -176,9 +208,9 @@ export default function Places() {
   if (!couple) {
     return (
       <Screen>
-        <Title>Places</Title>
+        <Title>Plans</Title>
         <Subtitle>Where should we go? Where do we eat? Answered.</Subtitle>
-        <RequirePair feature="Your shared place list" />
+        <RequirePair feature="Your shared plans" />
       </Screen>
     );
   }
@@ -206,10 +238,32 @@ export default function Places() {
     </ScaleDecorator>
   );
 
+  const activeCat =
+    category === 'all'
+      ? { label: 'Everything' }
+      : { label: planCategoryLabel(category) };
+
+  const pickCategory = (next: PlanCategory | 'all') => {
+    setCategory(next);
+    setCatsOpen(false);
+  };
+
   const header = (
     <View style={styles.header}>
       <View style={styles.titleRow}>
-        <Title>Places</Title>
+        <Pressable
+          onPress={() => setCatsOpen((v) => !v)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: catsOpen }}
+          accessibilityLabel={`Category: ${activeCat.label}. Tap to switch.`}
+          style={styles.titleBlock}>
+          <Title>Plans</Title>
+          <View style={styles.catLine}>
+            <PlanCategoryIcon category={category} color={palette.muted} size={15} />
+            <Text style={styles.catLineText}>{activeCat.label}</Text>
+            <Text style={[styles.catChevron, catsOpen && styles.catChevronOpen]}>⌄</Text>
+          </View>
+        </Pressable>
         <Pressable
           onPress={() => router.push('/places/planner')}
           hitSlop={8}
@@ -218,6 +272,60 @@ export default function Places() {
           <Text style={styles.planButtonLabel}>✨ Plan</Text>
         </Pressable>
       </View>
+
+      {catsOpen && (
+        <View style={styles.dropdown}>
+          <Pressable
+            onPress={() => pickCategory('all')}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.dropRow, pressed && styles.dropPressed]}>
+            <View style={styles.dropIcon}>
+              <PlanCategoryIcon
+                category="all"
+                color={category === 'all' ? palette.accent : palette.muted}
+              />
+            </View>
+            <Text style={styles.dropLabel}>Everything</Text>
+            {category === 'all' && <Text style={styles.dropCheck}>✓</Text>}
+          </Pressable>
+          {PLAN_CATEGORIES.map(({ key, label }) => (
+            <Pressable
+              key={key}
+              onPress={() => pickCategory(key)}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.dropRow, pressed && styles.dropPressed]}>
+              <View style={styles.dropIcon}>
+                <PlanCategoryIcon
+                  category={key}
+                  color={category === key ? palette.accent : palette.muted}
+                />
+              </View>
+              <Text style={styles.dropLabel}>{label}</Text>
+              {category === key && <Text style={styles.dropCheck}>✓</Text>}
+            </Pressable>
+          ))}
+        </View>
+      )}
+
+      <View style={styles.searchBar}>
+        <SearchIcon size={17} color={palette.muted} />
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Search your plans"
+          placeholderTextColor={palette.muted}
+          accessibilityLabel="Search plans by name"
+          style={styles.searchInput}
+          autoCorrect={false}
+          returnKeyType="search"
+        />
+        {query.length > 0 && (
+          <Pressable onPress={() => setQuery('')} hitSlop={8} accessibilityLabel="Clear search">
+            <Text style={styles.searchClear}>✕</Text>
+          </Pressable>
+        )}
+      </View>
+
       {tab === 'been_there' && (
         <Text style={styles.beenSummary}>
           {"We've been to "}
@@ -227,10 +335,7 @@ export default function Places() {
       )}
       <View style={styles.seg}>
         {TABS.map(({ key, label }) => (
-          <Pressable key={key} onPress={() => setTab(key)} hitSlop={6}>
-            <Text style={[styles.segLabel, tab === key && styles.segLabelOn]}>{label}</Text>
-            {tab === key && <View style={styles.segUnderline} />}
-          </Pressable>
+          <Chip key={key} label={label} active={tab === key} onPress={() => setTab(key)} />
         ))}
       </View>
     </View>
@@ -246,7 +351,9 @@ export default function Places() {
           {header}
           {planned.length === 0 && (
             <Text style={styles.empty}>
-              {"Nothing confirmed yet — propose a date from \"Want to go\", and it lands here once your person confirms 📅"}
+              {category !== 'all'
+                ? `Nothing in ${planCategoryLabel(category)} yet`
+                : "Nothing confirmed yet — propose a date from \"Want to go\", and it lands here once your person confirms 📅"}
             </Text>
           )}
           {planned.map((entry, index) => {
@@ -280,7 +387,11 @@ export default function Places() {
           keyboardShouldPersistTaps="handled">
           {header}
           {visitedList.length === 0 && (
-            <Text style={styles.empty}>{"Nowhere yet — your story's just getting started."}</Text>
+            <Text style={styles.empty}>
+              {category !== 'all'
+                ? `Nothing in ${planCategoryLabel(category)} yet`
+                : "Nowhere yet — your story's just getting started."}
+            </Text>
           )}
           {visitedList.map((entry) => (
             <View key={entry.id} style={styles.cardWrap}>
@@ -354,12 +465,18 @@ export default function Places() {
           data={rankList}
           keyExtractor={(item) => item.id}
           renderItem={renderDraggable}
-          onDragEnd={({ data }) => reorder.mutate(data.map((d) => d.id))}
+          onDragEnd={({ data }) => {
+            // A drag on a category-filtered subset can't be mapped back to global
+            // positions safely — only persist reorders when every entry is visible.
+            if (category === 'all') reorder.mutate(data.map((d) => d.id));
+          }}
           refreshControl={refresh}
           ListHeaderComponent={header}
           ListEmptyComponent={
             <Text style={styles.empty}>
-              Nothing saved yet. Tap ＋ to add the first spot you two should try 🍜
+              {category !== 'all'
+                ? `Nothing in ${planCategoryLabel(category)} yet`
+                : 'Nothing saved yet. Tap ＋ to add the first spot you two should try 🍜'}
             </Text>
           }
           contentContainerStyle={styles.listContent}
@@ -399,6 +516,85 @@ const createStyles = (palette: Palette) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+
+  titleBlock: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
+  },
+  catLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs + 1,
+  },
+  catLineText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: palette.muted,
+  },
+  catChevron: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: palette.muted,
+    marginTop: -2,
+  },
+  catChevronOpen: {
+    transform: [{ rotate: '180deg' }],
+    marginTop: 2,
+  },
+  dropdown: {
+    backgroundColor: palette.surfaceSunken,
+    borderRadius: 15,
+    paddingVertical: space.xs,
+    marginTop: space.sm,
+  },
+  dropRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md - 2,
+    paddingHorizontal: space.md + 1,
+    minHeight: 44,
+  },
+  dropPressed: {
+    opacity: 0.6,
+  },
+  dropIcon: {
+    width: 22,
+    alignItems: 'center',
+  },
+  dropLabel: {
+    flex: 1,
+    fontSize: 14.5,
+    fontWeight: '600',
+    color: palette.ink,
+  },
+  dropCheck: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: palette.accent,
+  },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm + 1,
+    backgroundColor: palette.surfaceSunken,
+    borderRadius: 999,
+    paddingHorizontal: space.md + 1,
+    minHeight: 44,
+    marginTop: space.sm,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 14.5,
+    color: palette.ink,
+    paddingVertical: space.sm,
+  },
+  searchClear: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: palette.muted,
+    padding: 2,
   },
   planButton: {
     borderRadius: 999,
@@ -479,12 +675,13 @@ const createStyles = (palette: Palette) => StyleSheet.create({
   },
   fab: {
     position: 'absolute',
-    right: 22,
-    bottom: 24,
+    right: space.lg + 4,
+    // Sits above the floating tab bar.
+    bottom: TAB_BAR_CLEARANCE + space.sm,
     width: 54,
     height: 54,
     borderRadius: 27,
-    backgroundColor: palette.cherry,
+    backgroundColor: palette.accent,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: palette.ink,
@@ -510,28 +707,13 @@ const createStyles = (palette: Palette) => StyleSheet.create({
   },
   seg: {
     flexDirection: 'row',
-    gap: 20,
-    marginTop: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: palette.line,
-  },
-  segLabel: {
-    fontSize: 13.5,
-    fontWeight: '600',
-    color: palette.muted,
-    paddingBottom: 8,
-  },
-  segLabelOn: {
-    color: palette.ink,
-  },
-  segUnderline: {
-    height: 2,
-    backgroundColor: palette.blue,
-    borderRadius: 1,
+    gap: space.sm - 1,
+    marginTop: space.sm - 2,
   },
   listContent: {
-    paddingHorizontal: 24,
-    paddingBottom: 32,
+    paddingHorizontal: space.lg,
+    // Content scrolls behind the floating tab bar.
+    paddingBottom: TAB_BAR_CLEARANCE,
   },
   plannedGroup: {
     marginTop: 14,

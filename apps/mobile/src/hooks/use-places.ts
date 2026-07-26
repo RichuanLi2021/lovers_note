@@ -13,7 +13,7 @@ function todayISO(): string {
 }
 
 const COUPLE_PLACE_SELECT =
-  'id, status, private_note, visited_at, visit_count, planned_for, address, proposed_by, position, photo_path, created_at, ' +
+  'id, status, private_note, visited_at, visit_count, planned_for, address, proposed_by, position, photo_path, plan_category, created_at, ' +
   'places(id, name, category, is_custom)';
 
 export type TopPlace = {
@@ -63,6 +63,21 @@ export function useSaveTopPlace(coupleId: string | undefined) {
   });
 }
 
+/** Reclassify a plan into one of the four Google-Maps-style categories. */
+export function useSetPlanCategory(coupleId: string | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { couplePlaceId: string; category: string }) => {
+      const { error } = await supabase
+        .from('couple_places')
+        .update({ plan_category: input.category })
+        .eq('id', input.couplePlaceId);
+      if (error) throw error;
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['places', coupleId] }),
+  });
+}
+
 export function usePlaces(coupleId: string | undefined) {
   return useQuery({
     queryKey: ['places', coupleId],
@@ -71,6 +86,7 @@ export function usePlaces(coupleId: string | undefined) {
       const { data, error } = await supabase
         .from('couple_places')
         .select(COUPLE_PLACE_SELECT)
+        .eq('couple_id', coupleId!)
         .order('position', { ascending: true })
         .order('created_at', { ascending: false });
       if (error) throw error;
@@ -114,7 +130,12 @@ export function useAddPlace(coupleId: string | undefined) {
   const { session } = useAuth();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { name: string; category?: string }): Promise<AddPlaceResult> => {
+    mutationFn: async (input: {
+      name: string;
+      category?: string;
+      /** Plan category inherited from the active Plans filter at add time. */
+      planCategory?: string;
+    }): Promise<AddPlaceResult> => {
       if (!coupleId || !session) throw new Error('not paired');
       const trimmed = input.name.trim();
 
@@ -147,6 +168,7 @@ export function useAddPlace(coupleId: string | undefined) {
           couple_id: coupleId,
           place_id: place.id,
           created_by: session.user.id,
+          plan_category: input.planCategory ?? 'togo',
         })
         .select('id')
         .single();

@@ -1,11 +1,10 @@
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Image,
-  ImageBackground,
   Platform,
   Pressable,
   Share,
@@ -17,22 +16,24 @@ import {
 
 import { Avatar } from '@/components/avatar';
 import { PhotoIcon } from '@/components/icons';
+import { MomentsCarousel } from '@/components/moments-carousel';
 import { PairPrompt } from '@/components/pair-prompt';
 import { PartnerCard } from '@/components/partner-card';
 import { Celebration } from '@/components/celebration';
-import { Button, Screen, SectionLabel } from '@/components/ui';
-import { serif, type Palette } from '@/constants/palette';
+import { Button, Card, Composer, IconTileRow, Screen, SectionLabel } from '@/components/ui';
+import { radius, serif, space, type as typeScale, type Palette } from '@/constants/palette';
 import {
+  useCheckin,
   useCouple,
   useCreateInvite,
   useMarkMilestoneSeen,
   useMilestones,
   useOpenInvite,
   useSetAnniversary,
-  useSetZoneBackground,
+  useSetMilestoneTarget,
 } from '@/hooks/use-couple';
 import { useAnswerDaily, useDailyState } from '@/hooks/use-daily';
-import { useMoments } from '@/hooks/use-moments';
+import { useMoments, useUploadMoment } from '@/hooks/use-moments';
 import { usePlaces } from '@/hooks/use-places';
 import { usePostStatus, useStatuses } from '@/hooks/use-status';
 import { useAuth } from '@/lib/auth';
@@ -65,9 +66,46 @@ function daysToBirthday(isoBirthday: string): number {
   return Math.round((next.getTime() - today.getTime()) / 86_400_000);
 }
 
+const BADGE_LABELS: Record<string, string> = {
+  month_1: '1 month together',
+  month_3: '3 months together',
+  month_6: '6 months together',
+  year_1: '1 year together',
+  year_2: '2 years together',
+  year_3: '3 years together',
+  checkin_3: '3-day flame 🔥',
+  checkin_7: '7-day flame 🔥',
+  checkin_30: '30-day flame 🔥',
+};
+
 function badgeLabel(badgeKey: string): string {
-  const match = badgeKey.match(/^days_(\d+)$/);
-  return match ? `${match[1]} days together` : badgeKey;
+  if (BADGE_LABELS[badgeKey]) return BADGE_LABELS[badgeKey];
+  const days = badgeKey.match(/^days_(\d+)$/);
+  if (days) return `${days[1]} days together`;
+  const target = badgeKey.match(/^target_(\d+)$/);
+  if (target) return `Day ${target[1]} — your own milestone ⭐`;
+  return badgeKey;
+}
+
+/** Compact form for the badge column beside the day counter. */
+function badgeShort(badgeKey: string): string {
+  const short: Record<string, string> = {
+    month_1: '1 mo',
+    month_3: '3 mo',
+    month_6: '6 mo',
+    year_1: '1 yr',
+    year_2: '2 yr',
+    year_3: '3 yr',
+    checkin_3: '🔥 3',
+    checkin_7: '🔥 7',
+    checkin_30: '🔥 30',
+  };
+  if (short[badgeKey]) return short[badgeKey];
+  const days = badgeKey.match(/^days_(\d+)$/);
+  if (days) return `${days[1]} d`;
+  const target = badgeKey.match(/^target_(\d+)$/);
+  if (target) return `⭐ ${target[1]}`;
+  return badgeKey.slice(0, 6);
 }
 
 export default function Zone() {
@@ -92,19 +130,33 @@ function PairedZone({ couple, userId }: { couple: Couple; userId: string }) {
   const markSeen = useMarkMilestoneSeen(couple.id);
   const places = usePlaces(couple.id);
   const setAnniversary = useSetAnniversary();
-  const setBackground = useSetZoneBackground(couple.id);
   const statuses = useStatuses(couple.id);
   const postStatus = usePostStatus(couple.id);
+  const setTarget = useSetMilestoneTarget();
+  const checkin = useCheckin(couple.id);
 
   const daily = useDailyState(couple.id);
   const answerDaily = useAnswerDaily(couple.id);
   const moments = useMoments(couple.id);
+  const uploadMoment = useUploadMoment(couple.id);
 
   const [showAnnivCalendar, setShowAnnivCalendar] = useState(false);
   const [annivDraft, setAnnivDraft] = useState<Date | null>(null);
   const [statusInput, setStatusInput] = useState('');
   const [dailyInput, setDailyInput] = useState('');
   const [showPartnerCard, setShowPartnerCard] = useState(false);
+  const [targetEditing, setTargetEditing] = useState(false);
+  const [targetInput, setTargetInput] = useState('');
+
+  // 打卡 — one presence check-in per app open; the server dedups by day.
+  const checkedIn = useRef(false);
+  useEffect(() => {
+    if (!checkedIn.current) {
+      checkedIn.current = true;
+      checkin.mutate();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // "On this day" — moments from this calendar day in an earlier month/year.
   const onThisDay = useMemo(() => {
@@ -140,12 +192,26 @@ function PairedZone({ couple, userId }: { couple: Couple; userId: string }) {
       : null
     : daysSince(couple.started_at);
 
-  const nextMilestone = dayCount ? MILESTONE_DAYS.find((d) => d > dayCount) : undefined;
+  // The couple's own target wins while it's still ahead; otherwise the ladder.
+  const customTarget = couple.milestone_target;
+  const ladderNext = dayCount ? MILESTONE_DAYS.find((d) => d > dayCount) : undefined;
+  const nextMilestone =
+    dayCount && customTarget && customTarget > dayCount ? customTarget : ladderNext;
   const prevMilestone = dayCount
-    ? ([...MILESTONE_DAYS].reverse().find((d) => d <= dayCount) ?? 0)
+    ? ([...MILESTONE_DAYS].reverse().find((d) => d <= dayCount && d < (nextMilestone ?? 0)) ?? 0)
     : 0;
   const milestoneProgress =
     dayCount && nextMilestone ? (dayCount - prevMilestone) / (nextMilestone - prevMilestone) : 0;
+
+  const recentBadges = milestones.data?.slice(0, 3) ?? [];
+  const flame = checkin.data?.streak ?? 0;
+
+  const saveTarget = () => {
+    const parsed = parseInt(targetInput.trim(), 10);
+    setTargetEditing(false);
+    if (!Number.isFinite(parsed) || parsed <= 0) return;
+    setTarget.mutate(parsed);
+  };
 
   const lastChapterEnds = couple.last_chapter_at
     ? new Date(new Date(couple.last_chapter_at).getTime() + couple.cooldown_days * 86_400_000)
@@ -156,6 +222,7 @@ function PairedZone({ couple, userId }: { couple: Couple; userId: string }) {
 
   const wishCount =
     places.data?.filter((e) => e.status === 'want_to_go' || e.status === 'pending').length ?? 0;
+  const plannedCount = places.data?.filter((e) => e.status === 'planned').length ?? 0;
   const birthdayDays = partner?.birthday ? daysToBirthday(partner.birthday) : null;
 
   // Celebrate each milestone once per partner — evidence says silence wastes them.
@@ -174,47 +241,148 @@ function PairedZone({ couple, userId }: { couple: Couple; userId: string }) {
     postStatus.mutate(body, { onSuccess: () => setStatusInput('') });
   };
 
-  const hero = (
-    <View style={styles.heroContent}>
-      <Pressable
-        onPress={() => setBackground.mutate()}
-        hitSlop={10}
-        style={styles.bgButton}
-        accessibilityLabel="Change background photo">
-        <PhotoIcon
-          size={18}
-          color={couple.background_url ? '#FFFFFF' : palette.muted}
-          strokeWidth={1.5}
-        />
-      </Pressable>
+  const answerDailyNow = () => {
+    const body = dailyInput.trim();
+    if (!body) return;
+    answerDaily.mutate(body, { onSuccess: () => setDailyInput('') });
+  };
 
-      <View style={styles.avatarRow}>
-        <Avatar url={me?.avatar_url} name={me?.display_name} size={44} />
+  return (
+    <Screen
+      refreshing={places.isRefetching}
+      onRefresh={() => {
+        places.refetch();
+        milestones.refetch();
+      }}>
+      {couple.status === 'last_chapter' && (
+        <Card tone="wash">
+          <SectionLabel color={palette.warm}>Last Chapter</SectionLabel>
+          <Text style={styles.bodyText}>
+            {couple.disconnect_initiator === userId
+              ? `You began your Last Chapter. Your story closes on ${lastChapterEnds?.toLocaleDateString()}. You can change your mind in the Me tab.`
+              : `${partnerName} began your Last Chapter. It takes effect on ${lastChapterEnds?.toLocaleDateString()}.`}
+          </Text>
+        </Card>
+      )}
+
+      <View style={styles.greet}>
+        <View style={styles.avatarRow}>
+          <Avatar url={me?.avatar_url} name={me?.display_name} size={36} />
+          <Pressable
+            onPress={() => setShowPartnerCard(true)}
+            style={styles.avatarOverlap}
+            accessibilityRole="button"
+            accessibilityLabel={`About ${partnerName}`}>
+            <Avatar url={partner?.avatar_url} name={partner?.display_name} size={36} />
+          </Pressable>
+        </View>
+        <View style={styles.greetWho}>
+          <Text style={styles.greetHi}>{isLovers ? 'Lovers' : 'Talking stage'}</Text>
+          <Text style={styles.greetNames} numberOfLines={1}>
+            {me?.display_name ?? 'You'} &amp; {partnerName}
+          </Text>
+        </View>
         <Pressable
-          onPress={() => setShowPartnerCard(true)}
-          style={styles.avatarOverlap}
-          accessibilityLabel={`About ${partnerName}`}>
-          <Avatar url={partner?.avatar_url} name={partner?.display_name} size={44} />
+          onPress={() => uploadMoment.mutate()}
+          disabled={uploadMoment.isPending}
+          style={styles.iconBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Add a photo to your moments">
+          <PhotoIcon size={17} color={palette.muted} strokeWidth={1.6} />
         </Pressable>
       </View>
 
-      <Text style={styles.names}>
-        {me?.display_name ?? 'You'} <Text style={styles.namesAmp}>&</Text> {partnerName}
-      </Text>
-
-      <View style={styles.countWrap}>
-        {!couple.background_url && <Text style={styles.watermark}>&</Text>}
+      <View style={styles.hero}>
         {dayCount !== null ? (
           <>
-            <Text style={styles.count}>{dayCount}</Text>
-            <Text style={styles.countCaption}>{isLovers ? 'DAYS TOGETHER' : 'DAYS TALKING'}</Text>
-            {couple.anniversary && <Text style={styles.countSince}>since {couple.anniversary}</Text>}
+            <View style={styles.heroRow}>
+              <View style={styles.heroLeft}>
+                <Text style={styles.heroLabel}>{isLovers ? 'Together' : 'Talking'}</Text>
+                <Text style={styles.heroCount}>
+                  {dayCount}
+                  <Text style={styles.heroUnit}> days</Text>
+                </Text>
+                {couple.anniversary && (
+                  <Text style={styles.heroSince}>since {couple.anniversary}</Text>
+                )}
+              </View>
+              <View style={styles.badgesCol}>
+                {flame >= 2 && (
+                  <View style={[styles.badgeChip, styles.flameChip]}>
+                    <Text style={styles.badgeChipText}>🔥 {flame}-day 打卡</Text>
+                  </View>
+                )}
+                {recentBadges.map((m) => (
+                  <View key={m.id} style={styles.badgeChip}>
+                    <Text style={styles.badgeChipText}>🏅 {badgeShort(m.badge_key)}</Text>
+                  </View>
+                ))}
+                {recentBadges.length === 0 && flame < 2 && (
+                  <Text style={styles.badgesEmpty}>Badges land here 🏅</Text>
+                )}
+              </View>
+            </View>
+            {nextMilestone && (
+              <View style={styles.meterWrap}>
+                <View style={styles.meter}>
+                  <View
+                    style={[styles.meterFill, { width: `${Math.round(milestoneProgress * 100)}%` }]}
+                  />
+                </View>
+                <View style={styles.meterFoot}>
+                  <Pressable
+                    onPress={() => {
+                      setTargetInput(String(customTarget ?? nextMilestone));
+                      setTargetEditing((v) => !v);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Change your milestone target"
+                    hitSlop={8}>
+                    <Text style={styles.meterText}>
+                      Next · day {nextMilestone}
+                      {customTarget && customTarget === nextMilestone ? ' ⭐' : ''} ✎
+                    </Text>
+                  </Pressable>
+                  <Text style={styles.meterText}>{nextMilestone - dayCount} to go</Text>
+                </View>
+                {targetEditing && (
+                  <View style={styles.targetRow}>
+                    <TextInput
+                      value={targetInput}
+                      onChangeText={setTargetInput}
+                      keyboardType="number-pad"
+                      maxLength={5}
+                      autoFocus
+                      accessibilityLabel="Milestone day number"
+                      style={styles.targetInput}
+                      onSubmitEditing={saveTarget}
+                      returnKeyType="done"
+                    />
+                    <Button title="Set" variant="text" onPress={saveTarget} />
+                    {customTarget != null && (
+                      <Button
+                        title="Reset"
+                        variant="text"
+                        onPress={() => {
+                          setTargetEditing(false);
+                          setTarget.mutate(null);
+                        }}
+                      />
+                    )}
+                  </View>
+                )}
+              </View>
+            )}
           </>
         ) : (
-          <View style={styles.anniversarySetter}>
-            <Text style={styles.setterHeading}>When did your story begin?</Text>
-            <Pressable onPress={() => setShowAnnivCalendar((v) => !v)} style={styles.setterRow}>
-              <Text style={[styles.setterValue, !annivDraft && styles.setterPlaceholder]}>
+          <>
+            <Text style={styles.heroLabel}>Your story</Text>
+            <Text style={styles.heroPrompt}>When did it begin?</Text>
+            <Pressable
+              onPress={() => setShowAnnivCalendar((v) => !v)}
+              accessibilityRole="button"
+              style={styles.heroDateBtn}>
+              <Text style={styles.heroDateBtnLabel}>
                 {annivDraft
                   ? annivDraft.toLocaleDateString('en-US', {
                       year: 'numeric',
@@ -223,91 +391,83 @@ function PairedZone({ couple, userId }: { couple: Couple; userId: string }) {
                     })
                   : 'Pick your anniversary'}
               </Text>
-              <Text style={styles.setterHint}>{showAnnivCalendar ? 'close' : 'change'}</Text>
             </Pressable>
-            {showAnnivCalendar && (
-              <DateTimePicker
-                value={annivDraft ?? new Date()}
-                mode="date"
-                display={Platform.OS === 'ios' ? 'inline' : 'default'}
-                maximumDate={new Date()}
-                onChange={onAnnivChange}
-                accentColor={palette.cherry}
-              />
-            )}
-            <Button
-              title="Start counting"
-              onPress={() => annivDraft && setAnniversary.mutate(toISODate(annivDraft))}
-              loading={setAnniversary.isPending}
-              disabled={!annivDraft}
-            />
-          </View>
+          </>
         )}
       </View>
-    </View>
-  );
 
-  return (
-    <Screen>
-      {couple.status === 'last_chapter' && (
-        <View style={styles.lastChapter}>
-          <Text style={styles.lastChapterTitle}>Last Chapter</Text>
-          <Text style={styles.lastChapterBody}>
-            {couple.disconnect_initiator === userId
-              ? `You began your Last Chapter. Your story closes on ${lastChapterEnds?.toLocaleDateString()}. You can change your mind in the Me tab.`
-              : `${partnerName} began your Last Chapter. It takes effect on ${lastChapterEnds?.toLocaleDateString()}.`}
+      <MomentsCarousel
+        moments={moments.data ?? []}
+        nameFor={(id) => (id === userId ? (me?.display_name ?? 'You') : partnerName)}
+      />
+
+      {dayCount === null && (
+        <Card>
+          {showAnnivCalendar && (
+            <DateTimePicker
+              value={annivDraft ?? new Date()}
+              mode="date"
+              display={Platform.OS === 'ios' ? 'inline' : 'default'}
+              maximumDate={new Date()}
+              onChange={onAnnivChange}
+              accentColor={palette.accent}
+            />
+          )}
+          <Button
+            title="Start counting"
+            onPress={() => annivDraft && setAnniversary.mutate(toISODate(annivDraft))}
+            loading={setAnniversary.isPending}
+            disabled={!annivDraft}
+          />
+        </Card>
+      )}
+
+      <View style={styles.statsRow}>
+        <Pressable
+          style={styles.stat}
+          onPress={() => router.push('/places?tab=planned')}
+          accessibilityRole="button"
+          accessibilityLabel="Open scheduled plans">
+          <Text style={styles.statNum}>{plannedCount}</Text>
+          <Text style={styles.statLabel}>
+            Scheduled {plannedCount === 1 ? 'plan' : 'plans'} ›
           </Text>
-        </View>
-      )}
-
-      {couple.background_url ? (
-        <ImageBackground
-          source={{ uri: couple.background_url }}
-          style={styles.heroBg}
-          imageStyle={styles.heroBgImage}>
-          <View style={styles.heroOverlay} />
-          {hero}
-        </ImageBackground>
-      ) : (
-        hero
-      )}
+        </Pressable>
+        <Pressable
+          style={styles.stat}
+          onPress={() => router.push('/moments')}
+          accessibilityRole="button"
+          accessibilityLabel="Open moments">
+          <Text style={styles.statNum}>{moments.data?.length ?? 0}</Text>
+          <Text style={styles.statLabel}>Moments ›</Text>
+        </Pressable>
+      </View>
 
       {daily.data && (
-        <View style={styles.block}>
-          <View style={styles.dailyHeader}>
-            <SectionLabel color={palette.pink}>Daily question</SectionLabel>
-            {daily.data.streak >= 2 && <Text style={styles.streak}>🔥 {daily.data.streak}</Text>}
+        <Card tone="wash">
+          <View style={styles.cardHeader}>
+            <SectionLabel color={palette.accent}>Daily question</SectionLabel>
+            {daily.data.streak >= 2 && (
+              <Text style={styles.streak}>🔥 {daily.data.streak}</Text>
+            )}
           </View>
           <Text style={styles.dailyPrompt}>{daily.data.prompt}</Text>
           {!daily.data.my_answer ? (
             <>
               {daily.data.partner_answered && (
                 <Text style={styles.dailyHint}>
-                  {partnerName} has answered — yours unlocks theirs 👀
+                  🔒 {partnerName} answered — yours unlocks theirs
                 </Text>
               )}
-              <View style={styles.noteRow}>
-                <TextInput
-                  value={dailyInput}
-                  onChangeText={setDailyInput}
-                  placeholder="Your answer…"
-                  placeholderTextColor={palette.muted}
-                  style={styles.noteInput}
-                  multiline
-                  maxLength={400}
-                />
-                {dailyInput.trim().length > 0 && (
-                  <Text
-                    onPress={() =>
-                      answerDaily.mutate(dailyInput.trim(), {
-                        onSuccess: () => setDailyInput(''),
-                      })
-                    }
-                    style={styles.notePost}>
-                    {answerDaily.isPending ? '…' : 'Answer'}
-                  </Text>
-                )}
-              </View>
+              <Composer
+                value={dailyInput}
+                onChangeText={setDailyInput}
+                onSubmit={answerDailyNow}
+                placeholder="Your answer…"
+                submitLabel="Answer"
+                pending={answerDaily.isPending}
+                maxLength={400}
+              />
             </>
           ) : (
             <>
@@ -323,78 +483,38 @@ function PairedZone({ couple, userId }: { couple: Couple; userId: string }) {
               )}
             </>
           )}
-        </View>
+        </Card>
       )}
 
-      <View style={styles.block}>
+      <Card>
         <SectionLabel>While apart</SectionLabel>
         {partnerStatus ? (
           <Text style={styles.noteLine}>
             <Text style={styles.noteAuthor}>{partnerName}</Text> — {partnerStatus.body}
           </Text>
         ) : (
-          <Text style={styles.noteEmpty}>{partnerName} hasn't left a note today.</Text>
+          <Text style={styles.noteEmpty}>{partnerName} hasn&apos;t left a note today.</Text>
         )}
         {myStatus && (
           <Text style={styles.noteLine}>
             <Text style={styles.noteAuthor}>You</Text> — {myStatus.body}
           </Text>
         )}
-        <View style={styles.noteRow}>
-          <TextInput
-            value={statusInput}
-            onChangeText={setStatusInput}
-            placeholder="Leave a note (lasts 24h)…"
-            placeholderTextColor={palette.muted}
-            style={styles.noteInput}
-            maxLength={140}
-            onSubmitEditing={sendStatus}
-            returnKeyType="send"
-          />
-          {statusInput.trim().length > 0 && (
-            <Text onPress={sendStatus} style={styles.notePost}>
-              {postStatus.isPending ? '…' : 'Post'}
-            </Text>
-          )}
-        </View>
-      </View>
-
-      <View style={styles.block}>
-        <View style={styles.summaryRow}>
-          <Text style={styles.summaryIcon}>🎂</Text>
-          <Text style={styles.summaryText}>
-            {birthdayDays === null
-              ? `${partnerName} hasn't set their birthday yet (Me tab)`
-              : birthdayDays === 0
-                ? `It's ${partnerName}'s birthday today!`
-                : `${birthdayDays} days to ${partnerName}'s birthday`}
-          </Text>
-        </View>
-        {partnerMember && (
-          <Pressable
-            style={styles.summaryRow}
-            onPress={() =>
-              router.push({ pathname: '/preferences', params: { about: partnerMember.user_id } })
-            }>
-            <Text style={styles.summaryIcon}>📔</Text>
-            <Text style={styles.summaryText}>{partnerName}'s preferences ›</Text>
-          </Pressable>
-        )}
-        {meMember && (
-          <Pressable
-            style={styles.summaryRow}
-            onPress={() =>
-              router.push({ pathname: '/preferences', params: { about: meMember.user_id } })
-            }>
-            <Text style={styles.summaryIcon}>📔</Text>
-            <Text style={styles.summaryText}>Your preferences ›</Text>
-          </Pressable>
-        )}
-      </View>
+        <Composer
+          value={statusInput}
+          onChangeText={setStatusInput}
+          onSubmit={sendStatus}
+          placeholder="Leave a note (lasts 24h)…"
+          submitLabel="Post"
+          pending={postStatus.isPending}
+          maxLength={140}
+          multiline={false}
+        />
+      </Card>
 
       {onThisDay.length > 0 && (
-        <View style={styles.block}>
-          <SectionLabel color={palette.pink}>On this day</SectionLabel>
+        <Card>
+          <SectionLabel color={palette.accent}>On this day</SectionLabel>
           <View style={styles.otdRow}>
             {onThisDay.map((m) =>
               m.url ? <Image key={m.id} source={{ uri: m.url }} style={styles.otdPhoto} /> : null
@@ -409,20 +529,41 @@ function PairedZone({ couple, userId }: { couple: Couple; userId: string }) {
                 : 'A little while ago, today 💌';
             })()}
           </Text>
-        </View>
+        </Card>
       )}
 
-      {dayCount !== null && nextMilestone && (
-        <View style={styles.block}>
-          <View style={styles.milestoneRow}>
-            <Text style={styles.milestoneText}>Next milestone · Day {nextMilestone}</Text>
-            <Text style={styles.milestoneText}>{nextMilestone - dayCount} days</Text>
-          </View>
-          <View style={styles.meter}>
-            <View style={[styles.meterFill, { width: `${Math.round(milestoneProgress * 100)}%` }]} />
-          </View>
-        </View>
-      )}
+      <View style={styles.tileGroup}>
+        <IconTileRow
+          icon="🎂"
+          label={
+            birthdayDays === null
+              ? `${partnerName} hasn't set a birthday`
+              : birthdayDays === 0
+                ? `It's ${partnerName}'s birthday today!`
+                : `${birthdayDays} days to ${partnerName}'s birthday`
+          }
+        />
+        {partnerMember && (
+          <IconTileRow
+            icon="📔"
+            label={`${partnerName}'s preferences`}
+            value=""
+            onPress={() =>
+              router.push({ pathname: '/preferences', params: { about: partnerMember.user_id } })
+            }
+          />
+        )}
+        {meMember && (
+          <IconTileRow
+            icon="📔"
+            label="Your preferences"
+            value=""
+            onPress={() =>
+              router.push({ pathname: '/preferences', params: { about: meMember.user_id } })
+            }
+          />
+        )}
+      </View>
 
       {partner && (
         <PartnerCard
@@ -441,7 +582,7 @@ function PairedZone({ couple, userId }: { couple: Couple; userId: string }) {
       />
 
       {!!milestones.data?.length && (
-        <View style={styles.block}>
+        <Card>
           <SectionLabel>Milestones</SectionLabel>
           {milestones.data.map((milestone) => (
             <View key={milestone.id} style={styles.badgeRow}>
@@ -454,7 +595,7 @@ function PairedZone({ couple, userId }: { couple: Couple; userId: string }) {
               </View>
             </View>
           ))}
-        </View>
+        </Card>
       )}
     </Screen>
   );
@@ -526,301 +667,333 @@ function SoloZone({ couple, me }: { couple: Couple; me?: Profile }) {
         )}
       </View>
 
-      <View style={styles.block}>
+      <Card>
         <SectionLabel>While you wait</SectionLabel>
-        <Text style={styles.summaryText}>📍  Add places you want to take them</Text>
-        <Text style={styles.summaryText}>✅  Start your shared to-do list</Text>
-        <Text style={styles.summaryText}>📷  Drop the first photo in Moments</Text>
-      </View>
+        <Text style={styles.noteLine}>📍  Add places you want to take them</Text>
+        <Text style={styles.noteLine}>✅  Start your shared to-do list</Text>
+        <Text style={styles.noteLine}>📷  Drop the first photo in Moments</Text>
+      </Card>
     </Screen>
   );
 }
 
-const createStyles = (palette: Palette) => StyleSheet.create({
-  soloWrap: {
-    alignItems: 'center',
-    paddingTop: 26,
-    paddingBottom: 8,
-    gap: 8,
-  },
-  soloAmp: {
-    fontFamily: serif.italic,
-    fontSize: 72,
-    lineHeight: 78,
-    color: palette.cherry,
-  },
-  soloTitle: {
-    fontFamily: serif.medium,
-    fontSize: 26,
-    color: palette.ink,
-    marginTop: 4,
-  },
-  soloBody: {
-    fontSize: 13.5,
-    color: palette.muted,
-    textAlign: 'center',
-    lineHeight: 20,
-    maxWidth: 280,
-  },
-  soloCode: {
-    fontFamily: serif.medium,
-    fontSize: 36,
-    letterSpacing: 8,
-    color: palette.ink,
-    marginTop: 8,
-  },
-  soloActions: {
-    alignSelf: 'stretch',
-    gap: 8,
-    marginTop: 10,
-  },
-  dailyHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  streak: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: palette.ink,
-  },
-  dailyPrompt: {
-    fontFamily: serif.medium,
-    fontSize: 17,
-    color: palette.ink,
-    lineHeight: 24,
-  },
-  dailyHint: {
-    fontSize: 12.5,
-    color: palette.pink,
-    fontWeight: '600',
-  },
-  otdRow: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  otdPhoto: {
-    flex: 1,
-    maxWidth: '32.5%',
-    aspectRatio: 1,
-    borderRadius: 10,
-    backgroundColor: palette.line,
-  },
-  otdCaption: {
-    fontSize: 12.5,
-    color: palette.muted,
-  },
-  heroBg: {
-    borderRadius: 20,
-    overflow: 'hidden',
-    marginTop: 6,
-  },
-  heroBgImage: {
-    borderRadius: 20,
-  },
-  heroOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: palette.heroOverlay,
-  },
-  heroContent: {
-    alignItems: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 12,
-  },
-  bgButton: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    zIndex: 2,
-    opacity: 0.8,
-  },
-  avatarRow: {
-    flexDirection: 'row',
-    marginTop: 4,
-  },
-  avatarOverlap: {
-    marginLeft: -10,
-  },
-  names: {
-    fontFamily: serif.medium,
-    fontSize: 21,
-    color: palette.ink,
-    textAlign: 'center',
-    marginTop: 10,
-  },
-  namesAmp: {
-    fontFamily: serif.italic,
-    color: palette.cherry,
-  },
-  countWrap: {
-    alignItems: 'center',
-    alignSelf: 'stretch',
-    marginTop: 14,
-    paddingVertical: 8,
-  },
-  watermark: {
-    position: 'absolute',
-    top: -50,
-    fontFamily: serif.italic,
-    fontSize: 200,
-    lineHeight: 220,
-    color: palette.blush,
-  },
-  count: {
-    fontFamily: serif.medium,
-    fontSize: 92,
-    lineHeight: 100,
-    color: palette.ink,
-    fontVariant: ['tabular-nums'],
-  },
-  countCaption: {
-    marginTop: 4,
-    fontSize: 10.5,
-    fontWeight: '600',
-    letterSpacing: 2.2,
-    color: palette.muted,
-  },
-  countSince: {
-    marginTop: 5,
-    fontSize: 12.5,
-    color: palette.muted,
-  },
-  anniversarySetter: {
-    alignSelf: 'stretch',
-    gap: 10,
-  },
-  setterHeading: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: palette.ink,
-    textAlign: 'center',
-  },
-  setterRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: palette.line,
-    paddingVertical: 10,
-  },
-  setterValue: {
-    fontSize: 16,
-    color: palette.ink,
-  },
-  setterPlaceholder: {
-    color: palette.muted,
-  },
-  setterHint: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: palette.cherry,
-  },
-  block: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: palette.line,
-    marginTop: 18,
-    paddingTop: 13,
-    gap: 9,
-  },
-  lastChapter: {
-    backgroundColor: palette.blush,
-    borderRadius: 18,
-    padding: 18,
-    gap: 8,
-    marginTop: 12,
-  },
-  lastChapterTitle: {
-    fontFamily: serif.medium,
-    fontSize: 17,
-    color: palette.cherry,
-  },
-  lastChapterBody: {
-    fontSize: 13.5,
-    color: palette.ink,
-    lineHeight: 19,
-  },
-  noteLine: {
-    fontSize: 14,
-    color: palette.ink,
-    lineHeight: 20,
-  },
-  noteAuthor: {
-    fontWeight: '600',
-  },
-  noteEmpty: {
-    fontSize: 13.5,
-    color: palette.muted,
-  },
-  noteRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  noteInput: {
-    flex: 1,
-    fontSize: 14,
-    color: palette.ink,
-    paddingVertical: 6,
-  },
-  notePost: {
-    color: palette.cherry,
-    fontSize: 13.5,
-    fontWeight: '600',
-    padding: 4,
-  },
-  summaryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  summaryIcon: {
-    fontSize: 17,
-  },
-  summaryText: {
-    fontSize: 14,
-    color: palette.ink,
-    flex: 1,
-  },
-  summaryStrong: {
-    fontWeight: '700',
-  },
-  milestoneRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  milestoneText: {
-    fontSize: 12.5,
-    color: palette.muted,
-  },
-  meter: {
-    height: 2,
-    backgroundColor: palette.line,
-    borderRadius: 1,
-    overflow: 'hidden',
-  },
-  meterFill: {
-    height: '100%',
-    backgroundColor: palette.cherry,
-  },
-  badgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  badgeIcon: {
-    fontSize: 22,
-  },
-  badgeLabel: {
-    fontSize: 14.5,
-    fontWeight: '600',
-    color: palette.ink,
-  },
-  badgeDate: {
-    fontSize: 12,
-    color: palette.muted,
-  },
-});
+const createStyles = (palette: Palette) =>
+  StyleSheet.create({
+    bodyText: {
+      ...typeScale.caption,
+      fontSize: 13.5,
+      color: palette.ink2,
+      lineHeight: 20,
+    },
+
+    // ── greeting row ────────────────────────────────────────────────
+    greet: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: space.md - 3,
+      paddingTop: space.sm,
+    },
+    avatarRow: {
+      flexDirection: 'row',
+    },
+    avatarOverlap: {
+      marginLeft: -12,
+    },
+    greetWho: {
+      flex: 1,
+      minWidth: 0,
+    },
+    greetHi: {
+      ...typeScale.caption,
+      color: palette.muted,
+    },
+    greetNames: {
+      ...typeScale.heading,
+      color: palette.ink,
+    },
+    iconBtn: {
+      width: 40,
+      height: 40,
+      borderRadius: radius.sm + 2,
+      backgroundColor: palette.surfaceSunken,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+
+    // ── hero: plain bold type on white, no card, no gradient ────────
+    hero: {
+      paddingTop: space.sm,
+      paddingBottom: space.xs,
+    },
+    heroRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: space.md,
+    },
+    heroLeft: {
+      flex: 1,
+      minWidth: 0,
+    },
+    badgesCol: {
+      alignItems: 'flex-end',
+      gap: space.xs + 1,
+      paddingTop: space.xs,
+      maxWidth: 150,
+    },
+    badgeChip: {
+      backgroundColor: palette.surfaceSunken,
+      borderRadius: radius.pill,
+      paddingHorizontal: space.sm + 2,
+      paddingVertical: space.xs + 1,
+    },
+    flameChip: {
+      backgroundColor: palette.warmTint,
+    },
+    badgeChipText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: palette.ink,
+    },
+    badgesEmpty: {
+      ...typeScale.caption,
+      fontSize: 11,
+      color: palette.muted,
+    },
+    targetRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: space.sm,
+    },
+    targetInput: {
+      backgroundColor: palette.surfaceSunken,
+      borderRadius: radius.sm,
+      paddingHorizontal: space.md - 2,
+      paddingVertical: space.xs + 2,
+      minWidth: 76,
+      fontSize: 14,
+      fontWeight: '600',
+      color: palette.ink,
+      fontVariant: ['tabular-nums'],
+    },
+    heroLabel: {
+      ...typeScale.caption,
+      fontSize: 13,
+      color: palette.muted,
+    },
+    heroCount: {
+      fontSize: 44,
+      fontWeight: '800',
+      letterSpacing: -1.6,
+      color: palette.ink,
+      fontVariant: ['tabular-nums'],
+      marginTop: 2,
+    },
+    heroUnit: {
+      fontSize: 20,
+      fontWeight: '700',
+      letterSpacing: -0.4,
+      color: palette.muted,
+    },
+    heroSince: {
+      ...typeScale.caption,
+      fontSize: 12.5,
+      color: palette.muted,
+      marginTop: 1,
+    },
+    heroPrompt: {
+      fontSize: 26,
+      fontWeight: '800',
+      letterSpacing: -0.8,
+      color: palette.ink,
+      marginTop: 2,
+    },
+    heroDateBtn: {
+      alignSelf: 'flex-start',
+      marginTop: space.md - 2,
+      backgroundColor: palette.surfaceSunken,
+      borderRadius: radius.pill,
+      paddingHorizontal: space.md + 2,
+      minHeight: 44,
+      justifyContent: 'center',
+    },
+    heroDateBtnLabel: {
+      ...typeScale.label,
+      color: palette.ink,
+    },
+    meterWrap: {
+      marginTop: space.md + 2,
+      gap: space.xs + 2,
+    },
+    meter: {
+      height: 4,
+      borderRadius: radius.pill,
+      backgroundColor: palette.surfaceSunken,
+      overflow: 'hidden',
+    },
+    meterFill: {
+      height: '100%',
+      borderRadius: radius.pill,
+      backgroundColor: palette.accent,
+    },
+    meterFoot: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+    },
+    meterText: {
+      ...typeScale.caption,
+      fontSize: 11.5,
+      color: palette.muted,
+    },
+    bgPhoto: {
+      width: '100%',
+      height: 150,
+      borderRadius: radius.card,
+      backgroundColor: palette.surfaceSunken,
+    },
+
+    // ── stats ───────────────────────────────────────────────────────
+    statsRow: {
+      flexDirection: 'row',
+      gap: space.sm + 1,
+    },
+    stat: {
+      flex: 1,
+      backgroundColor: palette.surfaceSunken,
+      borderRadius: radius.control,
+      paddingVertical: space.md - 1,
+      paddingHorizontal: space.md,
+    },
+    statNum: {
+      fontSize: 19,
+      fontWeight: '800',
+      letterSpacing: -0.4,
+      color: palette.ink,
+      fontVariant: ['tabular-nums'],
+    },
+    statLabel: {
+      ...typeScale.caption,
+      fontSize: 10.5,
+      color: palette.muted,
+      marginTop: 1,
+    },
+
+    // ── cards ───────────────────────────────────────────────────────
+    cardHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    streak: {
+      fontSize: 11.5,
+      fontWeight: '700',
+      color: palette.warm,
+      backgroundColor: palette.warmTint,
+      paddingHorizontal: space.sm + 1,
+      paddingVertical: 3,
+      borderRadius: radius.pill,
+      overflow: 'hidden',
+    },
+    dailyPrompt: {
+      ...typeScale.heading,
+      color: palette.ink,
+      lineHeight: 24,
+    },
+    dailyHint: {
+      ...typeScale.caption,
+      fontWeight: '600',
+      color: palette.accent,
+    },
+    noteLine: {
+      ...typeScale.caption,
+      fontSize: 13.5,
+      color: palette.ink2,
+      lineHeight: 20,
+    },
+    noteAuthor: {
+      fontWeight: '700',
+      color: palette.ink,
+    },
+    noteEmpty: {
+      ...typeScale.caption,
+      fontSize: 13,
+      color: palette.muted,
+    },
+    tileGroup: {
+      gap: space.sm,
+    },
+
+    // ── on this day ─────────────────────────────────────────────────
+    otdRow: {
+      flexDirection: 'row',
+      gap: space.sm - 2,
+    },
+    otdPhoto: {
+      flex: 1,
+      maxWidth: '32.5%',
+      aspectRatio: 1,
+      borderRadius: radius.sm,
+      backgroundColor: palette.surfaceSunken,
+    },
+    otdCaption: {
+      ...typeScale.caption,
+      color: palette.muted,
+    },
+
+    // ── milestones ──────────────────────────────────────────────────
+    badgeRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: space.md - 1,
+    },
+    badgeIcon: {
+      fontSize: 22,
+    },
+    badgeLabel: {
+      ...typeScale.label,
+      color: palette.ink,
+    },
+    badgeDate: {
+      ...typeScale.caption,
+      fontSize: 11.5,
+      color: palette.muted,
+    },
+
+    // ── solo space ──────────────────────────────────────────────────
+    soloWrap: {
+      alignItems: 'center',
+      paddingTop: space.xl,
+      paddingBottom: space.sm,
+      gap: space.sm,
+    },
+    soloAmp: {
+      fontFamily: serif.italic,
+      fontSize: 68,
+      lineHeight: 74,
+      color: palette.accent,
+    },
+    soloTitle: {
+      ...typeScale.title,
+      color: palette.ink,
+      marginTop: space.xs,
+    },
+    soloBody: {
+      ...typeScale.caption,
+      fontSize: 13.5,
+      color: palette.muted,
+      textAlign: 'center',
+      lineHeight: 20,
+      maxWidth: 280,
+    },
+    soloCode: {
+      fontSize: 34,
+      fontWeight: '800',
+      letterSpacing: 8,
+      color: palette.ink,
+      marginTop: space.sm,
+    },
+    soloActions: {
+      alignSelf: 'stretch',
+      gap: space.sm,
+      marginTop: space.md - 3,
+    },
+  });

@@ -17,6 +17,7 @@ export function useMomentReactions(coupleId: string | undefined) {
       const { data, error } = await supabase
         .from('interactions')
         .select('id, user_id, target_id, kind, created_at')
+        .eq('couple_id', coupleId!)
         .eq('target_type', 'moment')
         .eq('kind', 'reaction');
       if (error) throw error;
@@ -68,6 +69,7 @@ export function useMoments(coupleId: string | undefined) {
       const { data, error } = await supabase
         .from('moments')
         .select('id, uploader_id, media_type, storage_path, caption, created_at')
+        .eq('couple_id', coupleId!)
         .order('created_at', { ascending: false });
       if (error) throw error;
       const moments = (data ?? []) as Moment[];

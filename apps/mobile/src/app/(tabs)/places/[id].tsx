@@ -15,9 +15,12 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { HeartIcon } from '@/components/icons';
-import { Button, SectionLabel } from '@/components/ui';
+import { Button, SectionLabel, TAB_BAR_CLEARANCE } from '@/components/ui';
 import { Celebration } from '@/components/celebration';
-import { cardColorValue, serif, type Palette } from '@/constants/palette';
+import { PlanCategoryIcon } from '@/components/plan-category-icon';
+import { cardColorValue, serif, space, type Palette } from '@/constants/palette';
+import { planCategoryLabel } from '@/constants/plans';
+import { usePlansStore } from '@/lib/plans-store';
 import { useTheme, useThemedStyles } from '@/lib/theme';
 import { useCouple } from '@/hooks/use-couple';
 import {
@@ -64,7 +67,7 @@ function slashDate(iso: string): string {
 }
 
 export default function PlaceDetail() {
-  const { palette } = useTheme();
+  const { palette, isDark } = useTheme();
   const styles = useThemedStyles(createStyles);
   const { id } = useLocalSearchParams<{ id: string }>();
   const isNew = id === 'new';
@@ -116,8 +119,10 @@ export default function PlaceDetail() {
     const submitNew = () => {
       const trimmed = newName.trim();
       if (!trimmed) return;
+      // Plans inherit the category you're browsing when you add them.
+      const activeCategory = usePlansStore.getState().category;
       addPlace.mutate(
-        { name: trimmed },
+        { name: trimmed, planCategory: activeCategory === 'all' ? 'togo' : activeCategory },
         {
           onSuccess: (result) => {
             if (result.existed) {
@@ -137,7 +142,7 @@ export default function PlaceDetail() {
         contentContainerStyle={[styles.content, { paddingTop: insets.top + 16 }]}
         keyboardShouldPersistTaps="handled">
         <Pressable onPress={() => router.back()} hitSlop={8}>
-          <Text style={styles.back}>‹ Places</Text>
+          <Text style={styles.back}>‹ Plans</Text>
         </Pressable>
         <TextInput
           value={newName}
@@ -167,7 +172,7 @@ export default function PlaceDetail() {
     return (
       <View style={[styles.root, { paddingTop: insets.top + 16 }]}>
         <Pressable onPress={() => router.back()} hitSlop={8}>
-          <Text style={styles.back}>‹ Places</Text>
+          <Text style={styles.back}>‹ Plans</Text>
         </Pressable>
       </View>
     );
@@ -185,7 +190,7 @@ export default function PlaceDetail() {
     (r) => r.place_id === entry.places.id && r.user_id === partnerMember?.user_id
   )?.stars;
 
-  const tint = cardColorValue(profile.data?.card_color);
+  const tint = cardColorValue(profile.data?.card_color, isDark);
   // Anything with a visit on record lives in the Visited tab — its detail is
   // the visited form, regardless of any leftover plan status.
   const isVisitedForm = entry.visit_count > 0 || entry.status === 'been_there';
@@ -301,7 +306,7 @@ export default function PlaceDetail() {
       contentContainerStyle={[styles.content, { paddingTop: insets.top + 16 }]}
       keyboardShouldPersistTaps="handled">
       <Pressable onPress={() => router.back()} hitSlop={8}>
-        <Text style={styles.back}>‹ Places</Text>
+        <Text style={styles.back}>‹ Plans</Text>
       </Pressable>
 
       <Text style={styles.title}>{entry.places.name}</Text>
@@ -394,6 +399,14 @@ export default function PlaceDetail() {
                 loading={recordVisit.isPending}
               />
             )}
+          </View>
+
+          <View style={styles.block}>
+            <SectionLabel>Category</SectionLabel>
+            <View style={styles.categoryRow}>
+              <PlanCategoryIcon category={entry.plan_category} color={palette.ink} size={17} />
+              <Text style={styles.categoryName}>{planCategoryLabel(entry.plan_category)}</Text>
+            </View>
           </View>
 
           <View style={styles.planBlock}>
@@ -522,13 +535,24 @@ export default function PlaceDetail() {
 }
 
 const createStyles = (palette: Palette) => StyleSheet.create({
+  categoryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+  },
+  categoryName: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: palette.ink,
+  },
   root: {
     flex: 1,
     backgroundColor: palette.bg,
   },
   content: {
-    paddingHorizontal: 24,
-    paddingBottom: 32,
+    paddingHorizontal: space.lg,
+    // Content scrolls behind the floating tab bar.
+    paddingBottom: TAB_BAR_CLEARANCE,
     gap: 0,
   },
   back: {

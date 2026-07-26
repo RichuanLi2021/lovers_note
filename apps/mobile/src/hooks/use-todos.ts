@@ -12,6 +12,7 @@ export function useTodos(coupleId: string | undefined) {
       const { data, error } = await supabase
         .from('todos')
         .select('id, title, note, done_at, done_by, created_by, created_at')
+        .eq('couple_id', coupleId!)
         .order('created_at', { ascending: false });
       if (error) throw error;
       return (data ?? []) as Todo[];

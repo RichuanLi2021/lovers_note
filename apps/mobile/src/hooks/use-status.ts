@@ -16,6 +16,7 @@ export function useStatuses(coupleId: string | undefined) {
       const { data, error } = await supabase
         .from('status_messages')
         .select('id, author_id, body, until, created_at')
+        .eq('couple_id', coupleId!)
         .order('created_at', { ascending: false })
         .limit(20);
       if (error) throw error;

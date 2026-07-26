@@ -22,6 +22,7 @@ export function usePreferences(coupleId: string | undefined, aboutUser: string |
       const { data, error } = await supabase
         .from('preference_notes')
         .select('id, about_user, category, body, created_by, created_at')
+        .eq('couple_id', coupleId!)
         .eq('about_user', aboutUser!)
         .order('created_at', { ascending: true });
       if (error) throw error;
