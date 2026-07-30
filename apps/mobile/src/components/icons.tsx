@@ -282,3 +282,18 @@ export function GridIcon({ size = 22, color, strokeWidth = 1.6 }: IconProps) {
     </Svg>
   );
 }
+
+/** A note page with lines — the long-press "Note" action. */
+export function NoteIcon({ size = 22, color, strokeWidth = 1.6 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Rect x="4.5" y="3.5" width="15" height="17" rx="3" stroke={color} strokeWidth={strokeWidth} />
+      <Path
+        d="M8.5 9h7M8.5 13h7M8.5 17h4"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
+}

@@ -395,8 +395,10 @@ export default function Places() {
           )}
           {visitedList.map((entry) => (
             <View key={entry.id} style={styles.cardWrap}>
+              {/* Already visited — nothing to be reminded about, so delete only. */}
               <SwipeablePlaceCard
-                onRemind={() => remindAbout(entry)}
+                canRemind={false}
+                onRemind={() => {}}
                 onDelete={() => deletePlace.mutate(entry)}>
                 <PhotoCard
                   entry={entry}

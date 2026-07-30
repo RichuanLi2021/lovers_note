@@ -120,6 +120,8 @@ export type Todo = {
   note: string | null;
   done_at: string | null;
   done_by: string | null;
+  /** Optional reminder date set from the swipe-left alarm action. */
+  target_date: string | null;
   created_by: string;
   created_at: string;
 };

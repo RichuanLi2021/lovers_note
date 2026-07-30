@@ -109,6 +109,8 @@ const NEUTRAL = {
     onAccent: '#FFFFFF',
     heroOverlay: 'rgba(255,255,255,0.88)',
     scrim: 'rgba(10,12,18,0.55)',
+    // Swipe actions read the same in every theme: orange remind, red delete.
+    alarm: '#E8720C',
   },
   dark: {
     page: '#0F1116',
@@ -122,6 +124,7 @@ const NEUTRAL = {
     onAccent: '#FFFFFF',
     heroOverlay: 'rgba(15,17,22,0.86)',
     scrim: 'rgba(4,6,10,0.6)',
+    alarm: '#F5883A',
   },
 };
 
@@ -142,6 +145,7 @@ export function buildPalette(accent: AccentName, isDark: boolean) {
     onAccent: n.onAccent,
     heroOverlay: n.heroOverlay,
     scrim: n.scrim,
+    alarm: n.alarm,
 
     // ── accent ramp ───────────────────────────────────────────────────
     accent: ramp.a600,
